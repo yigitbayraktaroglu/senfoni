@@ -4,7 +4,7 @@
 
 ## Local checks
 
-Run `npm ci` at the repository root with Node.js 22+ and npm. The first three commands below run without an xAI key or a running server.
+Run `npm ci` at the repository root with Node.js 22.12+ on the 22.x line or Node.js 24 and npm. The first three commands below run without an xAI key or a running server.
 
 | Command | What it covers |
 | --- | --- |

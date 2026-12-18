@@ -4,7 +4,7 @@
 
 Give Senfoni a goal. A Grok conductor chooses the team, assigns tools and decides which tasks depend on others. A TypeScript scheduler runs independent agents in parallel. The **same conductor** reviews the evidence, can ask for specific corrections, and either answers you directly or delivers a Markdown report.
 
-[Run the demo](#run-the-demo) · [Follow a revision](#what-happens-when-one-source-is-weak) · [Architecture](docs/architecture.md) · [API and verification](docs/verification.md) · [Use live Grok](#use-live-grok)
+[Run the demo](#run-the-demo) · [Test prompts](#test-prompts) · [Follow a revision](#what-happens-when-one-source-is-weak) · [Architecture](docs/architecture.md) · [API and verification](docs/verification.md) · [Use live Grok](#use-live-grok)
 
 ![Senfoni showing a five-agent buying guide plan. Three front-row researchers feed an analyst and a writer. The selected researcher's tools and dependencies appear on the right.](docs/stage.png)
 
@@ -12,7 +12,7 @@ Give Senfoni a goal. A Grok conductor chooses the team, assigns tools and decide
 
 ## Run the demo
 
-Use **Node.js 22+** and npm. A fresh clone uses synthetic data and needs no API key. After installation, the demo runs locally without calling a model.
+Use **Node.js 22.12+ on the 22.x line or Node.js 24** and npm. A fresh clone uses synthetic data and needs no API key. After installation, the demo runs locally without calling a model.
 
 ```bash
 git clone https://github.com/yigitbayraktaroglu/senfoni.git
@@ -51,17 +51,45 @@ flowchart LR
 
 The [fixture provider](backend/src/fixture.ts) scripts this decision so anyone can reproduce it. In live mode, Grok decides whether to request a revision. Both modes use the same [graph validator](backend/src/validate.ts), [scheduler](backend/src/scheduler.ts), event stream and [report writer](backend/src/report.ts).
 
-### Try a different outcome
+## Test prompts
+
+Paste one prompt into the goal field, click **Generate** to inspect the plan, then **Perform** to run it.
+
+### Fixture mode · no keys required
 
 | Goal in fixture mode | What to look for |
 | --- | --- |
 | `Which phone has better battery life?` | The conductor streams a direct answer. There is no writer. |
+| `Which phone lasts longer? Retry.` | Only the iPhone researcher repeats. The conductor answers after the second review. |
 | `Write a phone buying guide.` | Three researchers, one analyst and one writer finish without a revision. |
 | `Write a phone buying guide. Retry.` | The conductor requests better evidence after a successful first pass. |
-| `Olostep guide` | Four separate Olostep tasks feed a Grok analyst and writer. Search supplies the first link to Scrape. All calls are simulated. Add `retry` to repeat just the analyst and writer. |
+| `Olostep guide` | Four separate Olostep tasks feed a Grok analyst and writer. Search supplies the first link to Scrape. All calls are simulated. |
+| `Olostep guide retry` | The analyst and writer repeat. The Olostep counter stays at four because the evidence is reused. |
 | `Write a phone buying guide. Fail.` | The X search fails, the writer is skipped, and the conductor recovers the blocked branch. |
 
 Fixture mode selects from [fixed phone scenarios](backend/fixtures/) using keywords. Use live mode for arbitrary goals.
+
+### Live mode · usage charges may apply
+
+[Configure Grok](#use-live-grok) first. These prompts test different decisions. The exact plan and tool calls can vary.
+
+**Short answer.** Check whether the conductor answers directly and respects the word limit.
+
+```text
+Explain why two independent 3-second tasks can finish in 3 seconds, but two dependent ones need 6. Use at most 40 words and no web searches.
+```
+
+**Parallel research and review.** Look for independent research tasks and check whether the recommendation addresses the strongest objection.
+
+```text
+Write a Markdown report comparing Playwright and Cypress for a small team testing a React app. Research each tool independently using official docs. Compare browser support and CI setup in a table, recommend one, and challenge the recommendation with a counterexample. Cite both sources.
+```
+
+**Search followed by Scrape.** With [Olostep enabled](#optional-olostep-tools), compare the first Search result URL with the Scrape input in **Tool activity**.
+
+```text
+Use Olostep Search to find the official Vite getting started guide, then use Olostep Scrape on the first result. Quote the npm command for creating a project and link to the page. If the result is unofficial, say so.
+```
 
 ## Reading the orchestra
 
