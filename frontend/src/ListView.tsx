@@ -123,7 +123,7 @@ export function statusLabel(status: AgentStatus): string {
 }
 
 /** Duration once an agent ends, the search count while it runs, and the attempt after the first. */
-function cardMeta(state: AgentState): string {
+export function cardMeta(state: AgentState): string {
   const parts: string[] = [];
   if (state.attempt > 1) parts.push(`Attempt ${state.attempt}`);
   if (state.status === "running") {

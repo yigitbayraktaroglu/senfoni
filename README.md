@@ -71,9 +71,9 @@ PROVIDER_MODE=fixture npm run dev
 
 ## Using the web app
 
-1. Type a goal and press **Generate**. The plan appears as rows: agents with no dependencies sit in Row 1, and each later row waits on the rows above.
-2. Press **Perform**. Cards change status as agents start, finish, fail or are skipped. Click a card to see its task, searches, streamed text and sources.
-3. The conductor's card sits above the rows. It lights up while the conductor reviews, and its panel shows the answer as it streams and any agents it sent back. A sent-back agent shows its attempt number and the conductor's note.
+1. Type a goal and press **Generate**. The plan appears on the stage: the conductor on the podium, agents with no dependencies in the front row, and each row further back waiting on the rows in front. **Stage | List** switches to a plain list of the same rows; the list is also shown when the browser cannot draw the stage.
+2. Press **Perform**. The conductor cues each agent as it starts; a running agent is in the spotlight, notes rise when it searches, and it turns green when done, red when it fails, or leaves an empty chair when skipped. Click an agent or its label to see its task, searches, streamed text and sources.
+3. The conductor stands on the podium (in the list, its card sits above the rows). It lights up while the conductor reviews, and its panel shows the answer as it streams and any agents it sent back. A sent-back agent shows its attempt number and the conductor's note.
 4. When the run finishes, **Download answer** or **Download report** gives the result as Markdown. It is also saved to `backend/runs/<runId>/report.md`.
 
 Editing the goal clears the plan. The goal is locked while a run is active, and only one run can be active at a time.

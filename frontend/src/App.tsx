@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PlanResponse } from "../../shared/schemas";
 import { isTerminal, type RunState } from "../../shared/runState";
 import { ApiRequestError, generatePlan, getHealth, startRun } from "./api";
 import { ConductorPanel, DetailPanel } from "./DetailPanel";
 import { CONDUCTOR_ID, ListView } from "./ListView";
 import { useRunStream } from "./runReducer";
+
+const StageView = lazy(() => import("./stage/StageView"));
+
+type View = "stage" | "list";
+const VIEW_KEY = "senfoni.view";
 
 const DEMO_GOAL = "Compare the iPhone 17 Pro and Galaxy S26 Ultra and write a buying guide.";
 
@@ -18,6 +23,8 @@ export function App() {
   const [runId, setRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [healthMode, setHealthMode] = useState<string | null>(null);
+  const [view, setView] = useState<View>(initialView);
+  const [stageError, setStageError] = useState<string | null>(() => (hasWebGL() ? null : "This browser cannot draw the stage (no WebGL)."));
   const goalRef = useRef(goal);
   goalRef.current = goal;
 
@@ -81,6 +88,16 @@ export function App() {
   const selected = plan?.plan.agents.find((agent) => agent.id === selectedId) ?? null;
   const badge = run?.mode ?? healthMode;
   const barError = error ?? connectionError;
+  const shownView: View = view === "stage" && stageError === null ? "stage" : "list";
+
+  function chooseView(next: View) {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // Storage can be blocked; the choice then lasts for this page only.
+    }
+  }
 
   return (
     <div className="hall">
@@ -144,7 +161,34 @@ export function App() {
         </div>
       </header>
       <div className="stage">
-        <ListView plan={plan} run={run} selectedId={selectedId} onSelect={setPinnedId} />
+        <div className="main">
+          <div className="view-switch" role="group" aria-label="View">
+            {(["stage", "list"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={shownView === option}
+                disabled={option === "stage" && stageError !== null}
+                title={option === "stage" && stageError ? stageError : undefined}
+                onClick={() => chooseView(option)}
+              >
+                {option === "stage" ? "Stage" : "List"}
+              </button>
+            ))}
+          </div>
+          {shownView === "stage" ? (
+            <StageBoundary onError={(message) => setStageError(message)}>
+              <Suspense fallback={<div className="stage-view stage-loading">Setting the stage…</div>}>
+                <StageView plan={plan} run={run} selectedId={selectedId} onSelect={setPinnedId} />
+              </Suspense>
+            </StageBoundary>
+          ) : (
+            <>
+              {stageError && view === "stage" ? <p className="stage-fallback">{stageError} Showing the list.</p> : null}
+              <ListView plan={plan} run={run} selectedId={selectedId} onSelect={setPinnedId} />
+            </>
+          )}
+        </div>
         {plan && selectedId === CONDUCTOR_ID ? (
           <ConductorPanel plan={plan.plan} run={run} />
         ) : (
@@ -153,6 +197,41 @@ export function App() {
       </div>
     </div>
   );
+}
+
+function initialView(): View {
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === "list" ? "list" : "stage";
+  } catch {
+    return "stage";
+  }
+}
+
+function hasWebGL(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+/** If the stage fails to load or render, the list takes over; the run itself is unaffected. */
+class StageBoundary extends Component<{ children: ReactNode; onError: (message: string) => void }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error("Stage failed", error);
+    this.props.onError("The stage could not be drawn.");
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 /** Counts up once a second, then freezes when the run reaches a terminal event. */
