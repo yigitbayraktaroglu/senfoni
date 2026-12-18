@@ -29,11 +29,10 @@ export function App() {
   const goalRef = useRef(goal);
   goalRef.current = goal;
 
-  const sound = useSound();
   const { state: run, connectionError } = useRunStream(runId, plan?.order ?? [], (event) => {
     if (event.type === "run.succeeded") setPinnedId(null);
-    if (plan) sound.cue(event, plan.plan);
   });
+  const sound = useSound(run, plan?.plan, Boolean(connectionError));
   const runActive = runId !== null && (run === null || !isTerminal(run.status));
   const busy = planning || starting || runActive;
   const goalMatches = plan !== null && goal === planGoal;

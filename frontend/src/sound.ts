@@ -1,64 +1,39 @@
-import { useEffect, useRef, useState } from "react";
-import type { Plan, Role, RunEvent } from "../../shared/schemas";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { Plan, Role } from "../../shared/schemas";
+import { isTerminal, type RunState } from "../../shared/runState";
+import { arrange, cadence, STEP, type Accent, type Note } from "./music";
 
-// Pitch in MIDI notes, relative harmonic strengths and attack in seconds.
-// Bowed strings, horn and a fast piano attack match the instruments on stage.
 const voices = {
-  researcher: { pitch: 72, harmonics: [1, .42, .24, .12, .07], attack: .035 },
-  analyst: { pitch: 48, harmonics: [1, .72, .21, .08], attack: .055 },
-  critic: { pitch: 55, harmonics: [1, .27, .08], attack: .075 },
-  writer: { pitch: 64, harmonics: [1, .34, .12, .04], attack: .006 },
+  researcher: { harmonics: [1, .32, .16, .08, .04], attack: .04 },
+  analyst: { harmonics: [1, .65, .21, .08], attack: .055 },
+  critic: { harmonics: [1, .27, .08], attack: .075 },
+  writer: { harmonics: [1, .34, .12, .04], attack: .008 },
 };
 
-type Note = [pitch: number, delay: number, duration: number];
-
-export function score(event: RunEvent, plan: Plan): { voice: Role; notes: Note[] } | null {
-  switch (event.type) {
-    case "run.started":
-      return { voice: "writer", notes: [[48, 0, .45], [55, .1, .45]] };
-    case "run.succeeded":
-      return { voice: "writer", notes: [[48, 0, 1.6], [55, .09, 1.5], [64, .18, 1.4], [72, .29, 1.5]] };
-    case "run.failed":
-      return { voice: "analyst", notes: [[53, 0, .55], [48, .24, .85]] };
-    case "agent.started":
-    case "agent.searched":
-    case "agent.succeeded":
-    case "agent.failed": {
-      const agent = plan.agents.find((item) => item.id === event.agentId);
-      if (!agent) return null;
-      const voice = agent.role;
-      const index = plan.agents.filter((item) => item.role === voice).indexOf(agent);
-      const pitch = voices[voice].pitch + ([0, 7, 4, 12, -5, -12][index] ?? 0);
-      if (event.type === "agent.failed") return { voice, notes: [[pitch, 0, .28], [pitch - 5, .15, .48]] };
-      if (event.type === "agent.succeeded") return { voice, notes: [[pitch, 0, .28], [pitch + 5, .1, .38]] };
-      if (event.type === "agent.searched") return { voice, notes: [[pitch + 7, 0, .21]] };
-      return { voice, notes: [[pitch, 0, .42]] };
-    }
-    default:
-      return null;
-  }
-}
-
-function play(ctx: AudioContext, voice: Role, [pitch, delay, duration]: Note) {
+function play(ctx: AudioContext, start: number, [voice, pitch, steps, level]: Note) {
   const { harmonics, attack } = voices[voice];
-  const start = ctx.currentTime + delay;
+  const end = start + steps * STEP;
   const envelope = ctx.createGain();
   envelope.gain.setValueAtTime(0, start);
-  envelope.gain.linearRampToValueAtTime(.035, start + attack);
-  envelope.gain.exponentialRampToValueAtTime(.0001, start + duration);
+  envelope.gain.linearRampToValueAtTime(level, start + attack);
+  envelope.gain.exponentialRampToValueAtTime(level * (voice === "writer" ? .22 : .64), end - .08);
+  envelope.gain.exponentialRampToValueAtTime(.0001, end + .06);
   envelope.connect(ctx.destination);
   const oscillator = ctx.createOscillator();
   oscillator.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(harmonics.length + 1), new Float32Array([0, ...harmonics])));
   oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
   oscillator.connect(envelope);
   oscillator.start(start);
-  oscillator.stop(start + duration);
+  oscillator.stop(end + .06);
 }
 
-export function useSound() {
+export function useSound(run: RunState | null, plan: Plan | undefined, disconnected: boolean) {
   const context = useRef<AudioContext | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [available, setAvailable] = useState(() => typeof AudioContext !== "undefined");
+  const previous = useRef<RunState | null>(null);
+  const accents = useRef<Accent[]>([]);
+  const next = useRef(0);
 
   function stop() {
     const current = context.current;
@@ -67,18 +42,87 @@ export function useSound() {
   }
   useEffect(() => stop, []);
 
+  function disable() {
+    stop();
+    setAvailable(false);
+  }
+
   // Called in a click handler before any network request. Audio is optional.
   function unlock() {
     if (!available) return;
     try {
       const ctx = context.current ??= new AudioContext();
       void ctx.resume().catch(() => {
-        if (context.current === ctx) setAvailable(false);
+        if (context.current === ctx) disable();
       });
     } catch {
-      setAvailable(false);
+      disable();
     }
   }
+
+  useEffect(() => {
+    const last = previous.current;
+    previous.current = run;
+    if (!run || last?.runId !== run.runId || !enabled || disconnected) accents.current = [];
+    if (!run || !plan || !enabled || disconnected || last === run) return;
+    if (isTerminal(run.status)) {
+      const ctx = context.current;
+      if (!ctx || (last?.runId === run.runId && isTerminal(last.status))) return;
+      const start = Math.max(ctx.currentTime, next.current);
+      try {
+        for (const [delay, note] of cadence(run.status === "succeeded")) play(ctx, start + delay * STEP, note);
+      } catch {
+        disable();
+      }
+      return;
+    }
+    for (const { id, role } of plan.agents) {
+      const agent = run.agents[id];
+      const before = last?.runId === run.runId ? last.agents[id] : undefined;
+      if (!agent || agent === before) continue;
+      if (agent.searches.length > (before?.searches.length ?? 0)) accents.current.push({ voice: role, kind: "search" });
+      if (agent.status === "succeeded" || agent.status === "failed") {
+        accents.current.push({ voice: role, kind: agent.status === "succeeded" ? "success" : "failure" });
+      }
+    }
+  }, [run, plan, enabled, disconnected]);
+
+  // Read the latest ensemble without restarting the musical clock for each text delta.
+  const tick = useEffectEvent((step: number, at: number) => {
+    const ctx = context.current;
+    if (!ctx || !run || !plan) return;
+    const active: Role[] = plan.agents.filter(({ id }) => run.agents[id]?.status === "running").map(({ role }) => role);
+    try {
+      for (const note of arrange(step, active, accents.current)) play(ctx, at, note);
+      accents.current = [];
+    } catch {
+      disable();
+    }
+  });
+
+  useEffect(() => {
+    const ctx = context.current;
+    if (!ctx || !enabled || !available || disconnected || run?.status !== "running") return;
+    let step = 0;
+    next.current = ctx.currentTime + .025;
+    function schedule() {
+      if (!ctx || ctx !== context.current) return;
+      const now = ctx.currentTime;
+      // Skip missed beats after a throttled tab instead of playing them all at once.
+      if (next.current < now) {
+        const skipped = Math.ceil((now - next.current) / STEP);
+        step += skipped;
+        next.current += skipped * STEP;
+      }
+      if (next.current <= now + .1) {
+        tick(step++, next.current);
+        next.current += STEP;
+      }
+    }
+    schedule();
+    const timer = window.setInterval(schedule, 30);
+    return () => window.clearInterval(timer);
+  }, [run?.runId, run?.status, enabled, available, disconnected]);
 
   return {
     enabled: available && enabled,
@@ -90,18 +134,6 @@ export function useSound() {
     },
     start() {
       if (enabled) unlock();
-    },
-    cue(event: RunEvent, plan: Plan) {
-      const ctx = context.current;
-      if (!enabled || !available || !ctx) return;
-      const cue = score(event, plan);
-      if (!cue) return;
-      try {
-        for (const note of cue.notes) play(ctx, cue.voice, note);
-      } catch {
-        stop();
-        setAvailable(false);
-      }
     },
   };
 }
