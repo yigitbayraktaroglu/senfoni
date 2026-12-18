@@ -8,7 +8,7 @@ const agent = (id: string, dependsOn: string[] = [], extra: Partial<Agent> = {})
   role: id === "w" || id === "writer" ? "writer" : "researcher",
   task: `Do the ${id} work.`,
   expectedOutput: "A short summary",
-  tools: [],
+  tools: id === "w" || id === "writer" ? [] : ["web_search"],
   dependsOn,
   ...extra,
 });
@@ -132,5 +132,12 @@ describe("fixtures", () => {
       const r = validatePlan(fixture);
       expect(r.ok ? true : r.errors).toBe(true);
     }
+  });
+
+  it("rejects a researcher with nothing to work from and a one-word Olostep query", () => {
+    const idle = validatePlan(plan([agent("a", [], { tools: [] })], "answer"));
+    expect(idle.ok ? [] : idle.errors.join(" ")).toMatch(/"a" has no tools, operation or inputs/);
+    const search = validatePlan(plan([agent("a", [], { tools: [], operation: { name: "olostep_search", query: "b", urls: [] } })], "answer"), true);
+    expect(search.ok ? [] : search.errors.join(" ")).toMatch(/at least two words/);
   });
 });

@@ -21,6 +21,7 @@ const CONDUCTOR_RESULTS = template("conductor-results.md");
 
 interface Fragments {
   toolCatalog: string[];
+  toolCatalogWithOlostep: string[];
   olostepCatalog: string[];
   roleHints: Record<Role, string>;
   workerTools: { withTools: string; noTools: string };
@@ -55,7 +56,8 @@ export function plannerSystemPrompt(now = new Date(), olostepEnabled = false): s
     today: today(now),
     minAgents: PLAN_LIMITS.minAgents,
     maxAgents: PLAN_LIMITS.maxAgents,
-    tools: FRAGMENTS.toolCatalog.concat(olostepEnabled ? FRAGMENTS.olostepCatalog : []).map((t) => `- ${t}`).join("\n"),
+    tools: (olostepEnabled ? [...FRAGMENTS.olostepCatalog, ...FRAGMENTS.toolCatalogWithOlostep] : FRAGMENTS.toolCatalog)
+      .map((t) => `- ${t}`).join("\n"),
   });
 }
 

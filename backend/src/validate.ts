@@ -54,6 +54,9 @@ function checkFields(plan: Plan): string[] {
     if (!a.expectedOutput.trim() || a.expectedOutput.length > L.maxExpectedOutputLength) {
       errors.push(`${who} needs an expectedOutput of 1-${L.maxExpectedOutputLength} characters.`);
     }
+    if (a.role === "researcher" && !a.operation && !a.tools.length && !a.dependsOn.length) {
+      errors.push(`${who} has no tools, operation or inputs. Give it web_search, x_search or an Olostep operation.`);
+    }
     if (a.operation) {
       if (a.role !== "researcher" || a.tools.length) errors.push(`${who} must be a researcher with tools=[] for a direct operation.`);
       if (a.operation.name !== "olostep_search" && a.dependsOn.length && (a.dependsOn.length !== 1 ||

@@ -8,30 +8,14 @@ import { workerSystemPrompt, workerUserMessage } from "./prompts";
 import { ProviderError, type CloseRequest, type CloseResult, type Provider } from "./provider";
 
 const nativeAgent = AgentSchema.omit({ operation: true });
-// Constrain whole nodes so a search cannot inherit a read's URLs or dependencies.
-const empty = z.array(z.string()).max(0);
-const direct = AgentSchema.extend({ role: z.literal("researcher"), tools: empty, dependsOn: empty });
-const read = OperationSchema.extend({ query: z.literal("") });
-const mixedAgent = z.union([
-  nativeAgent.extend({ operation: z.null() }),
-  direct.extend({
-    operation: OperationSchema.extend({
-      name: z.literal("olostep_search"),
-      query: z.string().min(1).max(MAX_QUERY_LENGTH).regex(/\S/),
-      urls: empty,
-    }),
-  }),
-  direct.extend({
-    operation: read.extend({ name: z.enum(["olostep_scrape", "olostep_crawl"]), urls: z.array(z.string()).length(1) }),
-  }),
-  direct.extend({
-    operation: read.extend({ name: z.literal("olostep_batch"), urls: z.array(z.string()).min(2).max(MAX_PAGES) }),
-  }),
-  direct.extend({
-    dependsOn: z.array(z.string()).length(1),
-    operation: read.extend({ name: z.enum(["olostep_scrape", "olostep_crawl", "olostep_batch"]), urls: empty }),
-  }),
-]);
+// One flat agent object. With an anyOf of agent shapes, Grok's strict decoding kept choosing
+// the first branch (operation: null) even when the task named an Olostep read. The validator
+// enforces which fields each operation may use and sends readable errors back.
+const mixedAgent = nativeAgent.extend({
+  operation: OperationSchema.extend({ query: z.string().max(MAX_QUERY_LENGTH), urls: z.array(z.string()).max(MAX_PAGES) })
+    .nullable()
+    .describe("null for Grok agents; an Olostep operation for a direct Olostep researcher with tools=[]"),
+});
 
 export function createGrokProvider(config: Config): Provider {
   const client = new OpenAI({ apiKey: config.xaiApiKey, baseURL: "https://api.x.ai/v1", maxRetries: 1 });

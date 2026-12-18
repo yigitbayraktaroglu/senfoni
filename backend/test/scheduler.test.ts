@@ -86,7 +86,7 @@ describe("executeRun", () => {
       return { results: [{ url: "https://example.com", text: "Sample" }] };
     };
     const search = (id: string): Agent => ({
-      ...agent(id), operation: { name: "olostep_search", query: id, urls: [] },
+      ...agent(id), operation: { name: "olostep_search", query: `phone ${id} facts`, urls: [] },
     });
     const run = await runPlan(plan([search("a"), search("b")]), fake.provider, { maxOlostepCalls: 2 });
     expect(used).toBe(2);

@@ -50,12 +50,12 @@ describe("Olostep", () => {
     expect(format.strict).toBe(true);
     expect(format.schema.properties.agents).toMatchObject({ minItems: 1, maxItems: 6 });
     if (enabled) {
-      const search = format.schema.properties.agents.items.anyOf.find(
-        (node: any) => node.properties.operation.properties?.name.const === "olostep_search",
-      );
-      expect(search.properties.dependsOn.maxItems).toBe(0);
-      expect(search.properties.operation.properties.urls.maxItems).toBe(0);
-      expect(search.properties.operation.properties.query).toMatchObject({ minLength: 1, maxLength: 400 });
+      const operation = format.schema.properties.agents.items.properties.operation;
+      const node = operation.anyOf.find((n: any) => n.type === "object");
+      expect(operation.anyOf).toContainEqual({ type: "null" });
+      expect(node.properties.name.enum).toContain("olostep_search");
+      expect(node.properties.query).toMatchObject({ maxLength: 400 });
+      expect(node.properties.urls).toMatchObject({ maxItems: 3 });
     }
   });
 
@@ -82,7 +82,7 @@ describe("Olostep", () => {
     );
     const provider = createGrokProvider(config);
     const plan: Plan = { name: "test", answerForm: "answer", agents: [
-      { ...request.agent, id: "find", operation: { name: "olostep_search", query: "facts", urls: [] } },
+      { ...request.agent, id: "find", operation: { name: "olostep_search", query: "phone facts", urls: [] } },
       { ...request.agent, id: "read", dependsOn: ["find"], operation: { name: "olostep_scrape", query: "", urls: [] } },
       { ...request.agent, id: "compare", role: "analyst", operation: null, dependsOn: ["read"] },
     ] };
@@ -146,9 +146,9 @@ describe("Olostep", () => {
 
   it("filters search results and never forwards arbitrary parameters", async () => {
     const http = mockHttp(Response.json({ result: { links: [{ url, description: "Facts" }, { url: "javascript:alert(1)" }] } }));
-    const result = await run("olostep_search", { query: "facts" });
+    const result = await run("olostep_search", { query: "phone facts" });
     expect(result.results).toEqual([{ url, text: "Facts" }]);
-    expect(JSON.parse(String(http.mock.calls[0]![1].body))).toEqual({ query: "facts", limit: 5 });
+    expect(JSON.parse(String(http.mock.calls[0]![1].body))).toEqual({ query: "phone facts", limit: 5 });
   });
 
   it("retrieves a completed batch and keeps successful pages if another fails", async () => {

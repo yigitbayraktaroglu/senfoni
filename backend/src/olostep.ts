@@ -24,7 +24,9 @@ const webUrl = z.string().max(2048).refine((value) => {
 export function operationError({ name, query, urls }: Operation, fromSearch = false): string | undefined {
   if (name === "olostep_search") {
     const issues: string[] = [];
-    if (!query.trim()) issues.push("Set operation.query to a non-empty search phrase.");
+    if (query.trim().split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length < 2) {
+      issues.push("Set operation.query to the actual search terms, at least two words.");
+    }
     if (query.length > MAX_QUERY_LENGTH) issues.push("Shorten operation.query to " + MAX_QUERY_LENGTH + " characters or fewer.");
     if (urls.length) issues.push("Search requires operation.urls=[]. Use a read operation for known URLs.");
     if (fromSearch) issues.push("Search requires dependsOn=[]. For research based on earlier results, use a Grok worker with web_search.");

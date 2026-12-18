@@ -74,8 +74,8 @@ describe("generatePlan", () => {
         operation: { name: "olostep_search", query, urls } }],
     });
     const first = draft("", []);
-    const second = draft("pricing", ["https://example.com"]);
-    const { provider, calls } = scripted(first, second, draft("pricing", []));
+    const second = draft("phone pricing", ["https://example.com"]);
+    const { provider, calls } = scripted(first, second, draft("phone pricing", []));
     provider.olostep = async () => { throw new Error("Planning must not execute a search"); };
     const plan = await generatePlan(provider, "Compare pricing");
     expect(plan.attempts).toBe(3);
