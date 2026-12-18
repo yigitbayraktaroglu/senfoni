@@ -1,0 +1,118 @@
+/**
+ * Checks a planner draft against the plan rules and returns either the plan with its
+ * execution order and depths, or a list of readable errors that the planner can send
+ * back to the model for one correction attempt.
+ */
+import { PLAN_LIMITS, PlanSchema, type Plan, type ValidatedPlan } from "../../shared/schemas";
+
+export type ValidationResult = ({ ok: true } & ValidatedPlan) | { ok: false; errors: string[] };
+
+export function validatePlan(raw: unknown): ValidationResult {
+  const parsed = PlanSchema.safeParse(raw);
+  if (!parsed.success) {
+    const errors = parsed.error.issues.map((i) => `${i.path.join(".") || "plan"}: ${i.message}`);
+    return { ok: false, errors };
+  }
+  const plan = parsed.data;
+
+  const fieldErrors = checkFields(plan);
+  if (fieldErrors.length) return { ok: false, errors: fieldErrors };
+
+  const graph = checkGraph(plan);
+  if (!graph.ok) return graph;
+  return { ok: true, plan, order: graph.order, depths: graph.depths };
+}
+
+/** Counts, IDs, text lengths, references and tool lists. */
+function checkFields(plan: Plan): string[] {
+  const errors: string[] = [];
+  const { agents } = plan;
+  const L = PLAN_LIMITS;
+
+  if (agents.length < L.minAgents || agents.length > L.maxAgents) {
+    errors.push(`The plan has ${agents.length} agents; it needs ${L.minAgents} to ${L.maxAgents}.`);
+  }
+  if (!plan.name.trim()) errors.push("The plan needs a name.");
+
+  const ids = new Set<string>();
+  for (const a of agents) {
+    if (!L.idPattern.test(a.id)) {
+      errors.push(`Agent id "${a.id}" must be lowercase snake_case, start with a letter and be at most 32 characters.`);
+    }
+    if (ids.has(a.id)) errors.push(`Agent id "${a.id}" is used more than once.`);
+    ids.add(a.id);
+  }
+
+  for (const a of agents) {
+    const who = `Agent "${a.id}"`;
+    if (!a.name.trim() || a.name.length > L.maxNameLength) errors.push(`${who} needs a name of 1-${L.maxNameLength} characters.`);
+    if (!a.task.trim() || a.task.length > L.maxTaskLength) errors.push(`${who} needs a task of 1-${L.maxTaskLength} characters.`);
+    if (!a.expectedOutput.trim() || a.expectedOutput.length > L.maxExpectedOutputLength) {
+      errors.push(`${who} needs an expectedOutput of 1-${L.maxExpectedOutputLength} characters.`);
+    }
+    if (new Set(a.tools).size !== a.tools.length) errors.push(`${who} lists a tool more than once.`);
+    if (new Set(a.dependsOn).size !== a.dependsOn.length) errors.push(`${who} lists a dependency more than once.`);
+    for (const dep of a.dependsOn) {
+      if (dep === a.id) errors.push(`${who} depends on itself.`);
+      else if (!ids.has(dep)) errors.push(`${who} depends on unknown agent "${dep}".`);
+    }
+  }
+
+  if (!ids.has(plan.finalAgentId)) errors.push(`finalAgentId "${plan.finalAgentId}" is not an agent in the plan.`);
+  return errors;
+}
+
+/** Cycle check with Kahn's algorithm, depths, and the single-final-agent rule. */
+function checkGraph(plan: Plan): { ok: true; order: string[]; depths: Record<string, number> } | { ok: false; errors: string[] } {
+  const byId = new Map(plan.agents.map((a) => [a.id, a]));
+  const dependents = new Map<string, string[]>(plan.agents.map((a) => [a.id, []]));
+  const remaining = new Map<string, number>();
+  for (const a of plan.agents) {
+    remaining.set(a.id, a.dependsOn.length);
+    for (const dep of a.dependsOn) dependents.get(dep)!.push(a.id);
+  }
+
+  // Kahn's algorithm, keeping plan order among ready agents so the result is stable.
+  const order: string[] = [];
+  const ready = plan.agents.filter((a) => a.dependsOn.length === 0).map((a) => a.id);
+  while (ready.length) {
+    const id = ready.shift()!;
+    order.push(id);
+    for (const next of dependents.get(id)!) {
+      const left = remaining.get(next)! - 1;
+      remaining.set(next, left);
+      if (left === 0) ready.push(next);
+    }
+  }
+  if (order.length < plan.agents.length) {
+    const stuck = plan.agents.filter((a) => !order.includes(a.id)).map((a) => a.id);
+    return { ok: false, errors: [`The dependencies form a cycle, so these agents can never start: ${stuck.join(", ")}.`] };
+  }
+
+  const depths: Record<string, number> = {};
+  for (const id of order) {
+    const deps = byId.get(id)!.dependsOn;
+    depths[id] = deps.length ? 1 + Math.max(...deps.map((d) => depths[d]!)) : 0;
+  }
+
+  const errors: string[] = [];
+  const finalId = plan.finalAgentId;
+  if (dependents.get(finalId)!.length) {
+    errors.push(`The final agent "${finalId}" must not have dependents, but ${dependents.get(finalId)!.join(", ")} depend on it.`);
+  }
+  // Every other agent must feed the final agent, directly or through others.
+  const feedsFinal = new Set<string>();
+  const stack = [...byId.get(finalId)!.dependsOn];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (feedsFinal.has(id)) continue;
+    feedsFinal.add(id);
+    stack.push(...byId.get(id)!.dependsOn);
+  }
+  const unused = plan.agents.filter((a) => a.id !== finalId && !feedsFinal.has(a.id)).map((a) => a.id);
+  if (unused.length) {
+    errors.push(`These agents do not feed the final agent "${finalId}": ${unused.join(", ")}. Add them to its dependencies or remove them.`);
+  }
+
+  return errors.length ? { ok: false, errors } : { ok: true, order, depths };
+}
