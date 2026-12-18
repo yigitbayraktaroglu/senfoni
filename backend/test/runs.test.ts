@@ -24,9 +24,9 @@ type App = ReturnType<typeof makeApp>;
 const postJson = (app: App, path: string, body: unknown) =>
   app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-async function startRun(app: App, goal = "Compare two phones") {
+async function startRun(app: App, goal = "Compare two phones and write a buying guide") {
   const { plan } = await json(await postJson(app, "/api/plan", { goal }));
-  const res = await postJson(app, "/api/runs", { plan });
+  const res = await postJson(app, "/api/runs", { goal, plan });
   expect(res.status).toBe(201);
   return (await json(res)).runId as string;
 }
@@ -61,7 +61,8 @@ describe("run API", () => {
 
     const snapshot = await json(await app.request(`/api/runs/${runId}`));
     expect(snapshot.state).toMatchObject({ status: "succeeded", lastSeq: events.length - 1 });
-    expect(snapshot.plan.finalAgentId).toBe("guide_writer");
+    expect(snapshot.plan.answerForm).toBe("report");
+    expect(snapshot.state).toMatchObject({ answerFrom: "writer", conductor: { phase: "delivered" } });
 
     const report = await app.request(`/api/runs/${runId}/report`);
     expect(report.headers.get("content-type")).toMatch(/text\/markdown/);
@@ -70,7 +71,7 @@ describe("run API", () => {
     expect(md).toMatch(/^> \*\*Fixture run\.\*\*/);
     expect(md).toContain("# iPhone 17 Pro vs Galaxy S26 Ultra");
     expect(md).toContain("## Sources gathered by the agents");
-    expect(md).toMatch(/fixture mode · \d{4}-\d\d-\d\d \d\d:\d\d UTC\*\n$/);
+    expect(md).toMatch(/report by the writer, checked by the conductor · fixture mode · \d{4}-\d\d-\d\d \d\d:\d\d UTC\*\n$/);
     expect(readFileSync(new URL(`${runId}/report.md`, runsDir), "utf8")).toBe(md);
   });
 
@@ -85,22 +86,34 @@ describe("run API", () => {
     expect(none).toEqual([]);
   });
 
-  it("shows a failed run with skipped agents and no report", async () => {
+  it("streams a failure, the conductor sending the agent back, and the recovered report", async () => {
     const app = makeApp();
     const runId = await startRun(app, "make it fail");
     const events = await readEvents(await app.request(`/api/runs/${runId}/events`));
-    expect(events.at(-1)!.event).toBe("run.failed");
     expect(events.find((e) => e.event === "agent.skipped")!.data).toMatchObject({ agentId: "guide_writer", reason: "dependency_failed", blockedBy: "x_sentiment" });
-    const report = await app.request(`/api/runs/${runId}/report`);
-    expect(report.status).toBe(409);
-    expect((await json(report)).error.code).toBe("REPORT_NOT_READY");
+    expect(events.find((e) => e.event === "conductor.sentBack")!.data).toMatchObject({ round: 1, notes: [{ agentId: "x_sentiment" }] });
+    const restarted = events.filter((e) => e.event === "agent.started" && (e.data as any).attempt === 2).map((e) => (e.data as any).agentId);
+    expect(restarted).toEqual(["x_sentiment"]);
+    expect(events.at(-1)!.event).toBe("run.succeeded");
+    expect((await app.request(`/api/runs/${runId}/report`)).status).toBe(200);
+  });
+
+  it("answers a question with the conductor's streamed answer", async () => {
+    const app = makeApp();
+    const runId = await startRun(app, "Which phone has the better battery?");
+    const events = await readEvents(await app.request(`/api/runs/${runId}/events`));
+    expect(events.filter((e) => e.event === "answer.delta").length).toBeGreaterThan(0);
+    expect(events.at(-2)!.data).toMatchObject({ type: "answer.created", from: "conductor" });
+    const md = await (await app.request(`/api/runs/${runId}/report`)).text();
+    expect(md).toContain("The Galaxy S26 Ultra lasts longer");
+    expect(md).toContain("answer by the conductor");
   });
 
   it("allows one active run at a time", async () => {
     const app = makeApp(1); // real speed: the first run is still going
     const runId = await startRun(app);
     const { plan } = await json(await app.request(`/api/runs/${runId}`));
-    const second = await postJson(app, "/api/runs", { plan });
+    const second = await postJson(app, "/api/runs", { goal: "Again", plan });
     expect(second.status).toBe(409);
     expect((await json(second)).error.code).toBe("RUN_ACTIVE");
     const report = await app.request(`/api/runs/${runId}/report`);
@@ -109,10 +122,13 @@ describe("run API", () => {
 
   it("validates the plan sent by the client", async () => {
     const app = makeApp();
-    const bad = await postJson(app, "/api/runs", { plan: { name: "x", finalAgentId: "w", agents: [] } });
+    const bad = await postJson(app, "/api/runs", { goal: "x", plan: { name: "x", answerForm: "answer", agents: [] } });
     expect(bad.status).toBe(422);
     expect((await json(bad)).error.code).toBe("PLAN_INVALID");
     expect((await postJson(app, "/api/runs", "nope")).status).toBe(400);
+    const noGoal = await postJson(app, "/api/runs", { goal: " ", plan: {} });
+    expect(noGoal.status).toBe(400);
+    expect((await json(noGoal)).error.message).toBe("Enter a goal.");
   });
 
   it("returns 404 for unknown runs", async () => {

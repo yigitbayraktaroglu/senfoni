@@ -4,7 +4,7 @@ import { RunActiveError, RunStore } from "../src/store";
 
 const plan: Plan = {
   name: "p",
-  finalAgentId: "w",
+  answerForm: "report",
   agents: [
     { id: "a", name: "A", role: "researcher", task: "t", expectedOutput: "o", tools: [], dependsOn: [] },
     { id: "w", name: "W", role: "writer", task: "t", expectedOutput: "o", tools: [], dependsOn: ["a"] },
@@ -15,7 +15,7 @@ describe("Run", () => {
   it("numbers events and keeps state in step", () => {
     const run = new RunStore().create(plan, "fixture");
     run.append({ type: "run.started", mode: "fixture", agentIds: ["a", "w"] });
-    const e = run.append({ type: "agent.started", agentId: "a" });
+    const e = run.append({ type: "agent.started", agentId: "a", attempt: 1 });
     expect(e).toMatchObject({ runId: run.id, seq: 1, type: "agent.started" });
     expect(run.state.agents.a!.status).toBe("running");
     expect(run.state.lastSeq).toBe(1);
@@ -47,10 +47,10 @@ describe("Run", () => {
   it("replays past events to a subscriber, then streams live ones", () => {
     const run = new RunStore().create(plan, "fixture");
     run.append({ type: "run.started", mode: "fixture", agentIds: ["a", "w"] });
-    run.append({ type: "agent.started", agentId: "a" });
+    run.append({ type: "agent.started", agentId: "a", attempt: 1 });
     const seen: RunEvent[] = [];
     run.subscribe((e) => seen.push(e), 0);
-    run.append({ type: "agent.started", agentId: "w" });
+    run.append({ type: "agent.started", agentId: "w", attempt: 1 });
     expect(seen.map((e) => e.seq)).toEqual([1, 2]);
   });
 
@@ -58,9 +58,9 @@ describe("Run", () => {
     const run = new RunStore().create(plan, "fixture");
     const seen: number[] = [];
     const off = run.subscribe((e) => seen.push(e.seq));
-    run.append({ type: "agent.started", agentId: "a" });
+    run.append({ type: "agent.started", agentId: "a", attempt: 1 });
     off();
-    run.append({ type: "agent.started", agentId: "w" });
+    run.append({ type: "agent.started", agentId: "w", attempt: 1 });
     expect(seen).toEqual([0]);
   });
 });

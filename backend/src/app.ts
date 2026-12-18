@@ -62,14 +62,14 @@ export function createApp({ provider, store = new RunStore(), scheduler = {}, mo
 
   app.post("/api/runs", async (c) => {
     const body = RunRequestSchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return fail(c, "BAD_REQUEST", "Send { plan }.");
+    if (!body.success) return fail(c, "BAD_REQUEST", body.error.issues[0]?.path[0] === "goal" ? body.error.issues[0].message : "Send { goal, plan }.");
     // Never trust a plan from the client: validate it again.
     const checked = validatePlan(body.data.plan);
     if (!checked.ok) return fail(c, "PLAN_INVALID", `The plan is invalid: ${checked.errors.slice(0, 3).join(" ")}`);
 
     let run: Run;
     try {
-      run = store.create(checked.plan, provider.mode);
+      run = store.create(checked.plan, provider.mode, body.data.goal);
     } catch (err) {
       if (err instanceof RunActiveError) return fail(c, "RUN_ACTIVE", "Another run is still in progress.");
       throw err;

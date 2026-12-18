@@ -4,6 +4,7 @@
  * - web_search: query and sources arrive in response.output_item.done (web_search_call).
  * - x_search: a custom_tool_call named x_*, with the query as JSON in item.input.
  * - citations: response.output_text.annotation.added with type url_citation.
+ * - function calls (the conductor's tools): response.output_item.done with a function_call item.
  */
 import type { Source } from "../../shared/schemas";
 import { ProviderError, type WorkEmit, type WorkResult } from "./provider";
@@ -12,6 +13,8 @@ export class StreamCollector {
   private readonly text: string[] = [];
   private readonly cited = new Map<string, Source>();
   private readonly searched = new Map<string, Source>();
+  /** Function calls the model made, in order. Only the conductor is offered any. */
+  readonly calls: Array<{ name: string; arguments: string }> = [];
   /** Usage from response.completed, for cost logging. */
   usage?: { costUsd?: number; searches?: number };
 
@@ -43,6 +46,8 @@ export class StreamCollector {
           // Some web_search_call items carry no query (not a search, e.g. opening a page): no note on stage.
           const query = String(item.action?.query ?? "").trim();
           if (query) this.emit.searched("web_search", query, sources);
+        } else if (item?.type === "function_call") {
+          this.calls.push({ name: String(item.name ?? ""), arguments: String(item.arguments ?? "") });
         } else if (item?.type === "custom_tool_call" && String(item.name ?? "").startsWith("x_")) {
           const query = xQuery(item.input).trim();
           if (query) this.emit.searched("x_search", query, []);
@@ -66,6 +71,11 @@ export class StreamCollector {
         console.error("Grok stream error:", JSON.stringify(event).slice(0, 500));
         throw new ProviderError("Grok could not finish this agent.");
     }
+  }
+
+  /** The text streamed so far, trimmed. */
+  get textSoFar(): string {
+    return this.text.join("").trim();
   }
 
   /** The answer and its sources: cited links first, otherwise what the searches returned. */

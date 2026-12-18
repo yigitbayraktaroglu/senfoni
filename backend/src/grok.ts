@@ -1,10 +1,10 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { PlanSchema } from "../../shared/schemas";
+import { PlanSchema, SendBackNoteSchema } from "../../shared/schemas";
 import type { Config } from "./config";
 import { StreamCollector } from "./grokStream";
 import { workerSystemPrompt, workerUserMessage } from "./prompts";
-import { ProviderError, type Provider } from "./provider";
+import { ProviderError, type CloseRequest, type CloseResult, type Provider } from "./provider";
 
 const { $schema: _ignored, ...PLAN_JSON_SCHEMA } = z.toJSONSchema(PlanSchema) as Record<string, unknown>;
 
@@ -45,7 +45,7 @@ export function createGrokProvider(config: Config): Provider {
             // Only the agent's own tools; no tools field at all when it has none.
             // The SDK types do not know x_search, so the tool objects are cast.
             ...(req.agent.tools.length ? { tools: req.agent.tools.map((type) => ({ type })) as any } : {}),
-            max_output_tokens: req.isFinal ? 2500 : 1200,
+            max_output_tokens: req.isWriter ? 2500 : 1200,
             stream: true,
           },
           { signal },
@@ -53,18 +53,118 @@ export function createGrokProvider(config: Config): Provider {
         const t0 = performance.now();
         for await (const event of stream) collector.handle(event);
         const result = collector.result();
-        const { costUsd, searches } = collector.usage ?? {};
-        console.log(
-          `[agent ${req.agent.id}] ${((performance.now() - t0) / 1000).toFixed(1)} s, ` +
-            `${costUsd === undefined ? "cost n/a" : `$${costUsd.toFixed(3)}`}, ${searches ?? "?"} searches`,
-        );
+        logUsage(`agent ${req.agent.id}`, t0, collector);
         return result;
       } catch (err) {
         if (signal.aborted || err instanceof ProviderError) throw err;
         throw toProviderError(err);
       }
     },
+    async close(req, signal, emit) {
+      let streamed = false;
+      const collector = new StreamCollector({
+        searched: () => {},
+        delta: (text) => {
+          streamed = true;
+          emit.delta(text);
+        },
+      });
+      try {
+        const tools = closingTools(req);
+        const stream = await client.responses.create(
+          {
+            model,
+            input: req.messages,
+            ...(tools.length ? { tools: tools as any } : {}),
+            max_output_tokens: req.plan.answerForm === "report" ? 2500 : 1500,
+            stream: true,
+          },
+          { signal },
+        );
+        const t0 = performance.now();
+        for await (const event of stream) collector.handle(event);
+        logUsage(`conductor round ${req.round}`, t0, collector);
+        const call = collector.calls[0];
+        if (call) {
+          if (streamed) emit.discard();
+          return parseCall(call);
+        }
+        const text = collector.textSoFar;
+        if (!text) throw new ProviderError("The conductor returned an empty answer.");
+        return { kind: "answer", text };
+      } catch (err) {
+        if (signal.aborted || err instanceof ProviderError) throw err;
+        throw toProviderError(err);
+      }
+    },
   };
+}
+
+/** Function tools for the conductor's closing turn; only the ones it may use now. */
+function closingTools(req: CloseRequest): object[] {
+  const tools: object[] = [];
+  if (req.canDeliver) {
+    tools.push({
+      type: "function",
+      name: "deliver_report",
+      description: "Deliver the writer's report to the user exactly as it is. Use it when the report answers the goal well.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    });
+  }
+  if (req.canSendBack) {
+    tools.push({
+      type: "function",
+      name: "send_back",
+      description:
+        "Run agents again because their result is wrong, incomplete or failed. Each note says exactly what to fix. The agents that depend on them run again too.",
+      parameters: {
+        type: "object",
+        properties: {
+          agents: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                agentId: { type: "string", enum: req.plan.agents.map((a) => a.id) },
+                note: { type: "string", description: "What this agent must fix or add, 1-2 sentences" },
+              },
+              required: ["agentId", "note"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["agents"],
+        additionalProperties: false,
+      },
+    });
+  }
+  return tools;
+}
+
+const SendBackArgsSchema = z.object({ agents: z.array(SendBackNoteSchema) });
+
+function parseCall(call: { name: string; arguments: string }): CloseResult {
+  if (call.name === "deliver_report") return { kind: "deliver" };
+  if (call.name === "send_back") {
+    let args: unknown;
+    try {
+      args = JSON.parse(call.arguments);
+    } catch {
+      throw new ProviderError("The conductor sent agents back with arguments that are not JSON.");
+    }
+    const parsed = SendBackArgsSchema.safeParse(args);
+    if (!parsed.success) throw new ProviderError("The conductor sent agents back without valid notes.");
+    return { kind: "send_back", notes: parsed.data.agents };
+  }
+  throw new ProviderError(`The conductor called an unknown tool "${call.name}".`);
+}
+
+function logUsage(label: string, t0: number, collector: StreamCollector): void {
+  const { costUsd, searches } = collector.usage ?? {};
+  console.log(
+    `[${label}] ${((performance.now() - t0) / 1000).toFixed(1)} s, ` +
+      `${costUsd === undefined ? "cost n/a" : `$${costUsd.toFixed(3)}`}, ${searches ?? "?"} searches`,
+  );
 }
 
 /** Keeps the status code but never the raw provider response. */

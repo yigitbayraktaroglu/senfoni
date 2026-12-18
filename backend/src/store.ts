@@ -10,6 +10,8 @@ import type { Plan, ProviderMode, RunEvent } from "../../shared/schemas";
 export type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, "runId" | "seq" | "at"> : never) : never;
 
 export const DELTA_FLUSH_MS = 150;
+/** Buffer key for the conductor's answer; agent ids cannot contain this character. */
+const ANSWER_KEY = "\u0000answer";
 const KEEP_RUNS = 10;
 
 export class RunActiveError extends Error {
@@ -29,6 +31,8 @@ export class Run {
     readonly plan: Plan,
     readonly mode: ProviderMode,
     private readonly deltaFlushMs = DELTA_FLUSH_MS,
+    /** The user's goal; the conductor reads it when it closes the run. */
+    readonly goal = "",
   ) {
     this.state = initialRunState(id, plan.agents.map((a) => a.id));
   }
@@ -38,14 +42,23 @@ export class Run {
   }
 
   append(event: NewRunEvent): RunEvent {
-    if (event.type !== "agent.delta") this.flushDeltas();
+    if (event.type !== "agent.delta" && event.type !== "answer.delta") this.flushDeltas();
     return this.write(event);
   }
 
   /** Buffers streamed text and writes at most one agent.delta per agent every deltaFlushMs. */
   delta(agentId: string, text: string): void {
+    this.buffer(agentId, text);
+  }
+
+  /** Buffers the conductor's streamed answer the same way, as answer.delta events. */
+  answerDelta(text: string): void {
+    this.buffer(ANSWER_KEY, text);
+  }
+
+  private buffer(key: string, text: string): void {
     if (!text || this.finished) return;
-    this.pendingDeltas.set(agentId, (this.pendingDeltas.get(agentId) ?? "") + text);
+    this.pendingDeltas.set(key, (this.pendingDeltas.get(key) ?? "") + text);
     this.flushTimer ??= setTimeout(() => this.flushDeltas(), this.deltaFlushMs);
   }
 
@@ -57,10 +70,13 @@ export class Run {
     return () => this.subscribers.delete(fn);
   }
 
-  private flushDeltas(): void {
+  /** Writes buffered streamed text now, so run.state is current. */
+  flushDeltas(): void {
     clearTimeout(this.flushTimer);
     this.flushTimer = undefined;
-    for (const [agentId, text] of this.pendingDeltas) this.write({ type: "agent.delta", agentId, text });
+    for (const [key, text] of this.pendingDeltas) {
+      this.write(key === ANSWER_KEY ? { type: "answer.delta", text } : { type: "agent.delta", agentId: key, text });
+    }
     this.pendingDeltas.clear();
   }
 
@@ -81,10 +97,10 @@ export class RunStore {
   constructor(private readonly deltaFlushMs = DELTA_FLUSH_MS) {}
 
   /** Creates a run. Only one run may be active at a time. */
-  create(plan: Plan, mode: ProviderMode): Run {
+  create(plan: Plan, mode: ProviderMode, goal = ""): Run {
     const active = [...this.runs.values()].find((r) => !r.finished);
     if (active) throw new RunActiveError(`Run ${active.id} is still running.`);
-    const run = new Run(randomUUID(), plan, mode, this.deltaFlushMs);
+    const run = new Run(randomUUID(), plan, mode, this.deltaFlushMs, goal);
     this.runs.set(run.id, run);
     for (const id of [...this.runs.keys()].slice(0, Math.max(0, this.runs.size - KEEP_RUNS))) this.runs.delete(id);
     return run;

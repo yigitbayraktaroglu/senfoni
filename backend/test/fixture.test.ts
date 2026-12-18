@@ -8,15 +8,18 @@ const provider = createFixtureProvider({ delayMs: 0, speed: 0.01 });
 
 async function runGoal(goal: string) {
   const { plan } = await generatePlan(provider, goal);
-  const run = new RunStore(5).create(plan, "fixture");
-  await executeRun(run, provider, { writeReport: async (r) => r.state.agents[plan.finalAgentId]!.text });
+  const run = new RunStore(5).create(plan, "fixture", goal);
+  await executeRun(run, provider, { writeReport: async (_r, result) => result.text });
   return run;
 }
 
+const attempts = (run: Awaited<ReturnType<typeof runGoal>>) =>
+  Object.fromEntries(Object.values(run.state.agents).map((a) => [a.id, `${a.status}/${a.attempt}`]));
+
 describe("fixture provider", () => {
-  it("runs the phone plan to a report with searches and streamed text", async () => {
-    const run = await runGoal("Compare two phones");
-    expect(run.state.status).toBe("succeeded");
+  it("runs the report plan and the conductor delivers the writer's guide", async () => {
+    const run = await runGoal("Compare two phones and write a buying guide");
+    expect(run.state).toMatchObject({ status: "succeeded", answerFrom: "writer", conductor: { phase: "delivered", round: 1 } });
     expect(Object.values(run.state.agents).every((a) => a.status === "succeeded")).toBe(true);
     expect(run.state.agents.galaxy_specs!.searches).toHaveLength(2);
     expect(run.events.filter((e) => e.type === "agent.delta").length).toBeGreaterThan(5);
@@ -24,22 +27,38 @@ describe("fixture provider", () => {
     expect(run.report).toMatch(/synthetic demo data/);
   });
 
-  it("returns the failure plan for a goal with 'fail' and shows failed and skipped agents", async () => {
+  it("answers a question without a writer: the conductor streams the answer", async () => {
+    const run = await runGoal("Which phone has the better battery?");
+    expect(Object.keys(run.state.agents)).toEqual(["iphone_specs", "galaxy_specs"]);
+    expect(run.state).toMatchObject({ status: "succeeded", answerFrom: "conductor", conductor: { phase: "answered" } });
+    expect(run.state.answer).toMatch(/Galaxy S26 Ultra lasts longer/);
+    expect(run.events.filter((e) => e.type === "answer.delta").length).toBeGreaterThan(1);
+  });
+
+  it("sends one agent back for a goal with 'retry'", async () => {
+    const run = await runGoal("Which phone lasts longer? retry");
+    expect(attempts(run)).toEqual({ iphone_specs: "succeeded/2", galaxy_specs: "succeeded/1" });
+    expect(run.state.agents.iphone_specs!.note).toMatch(/second battery test/);
+    expect(run.state.agents.iphone_specs!.text).toMatch(/second attempt/);
+    expect(run.state.conductor).toMatchObject({ phase: "answered", round: 2 });
+  });
+
+  it("fails an agent for a goal with 'fail', and the conductor retries it and its writer", async () => {
     const run = await runGoal("Show me a failing run");
-    const status = Object.fromEntries(Object.values(run.state.agents).map((a) => [a.id, a.status]));
-    expect(status).toEqual({
-      iphone_specs: "succeeded",
-      galaxy_specs: "succeeded",
-      x_sentiment: "failed",
-      spec_analyst: "succeeded",
-      guide_writer: "skipped",
+    expect(run.events.some((e) => e.type === "agent.failed" && e.agentId === "x_sentiment")).toBe(true);
+    expect(run.events.some((e) => e.type === "agent.skipped" && e.agentId === "guide_writer")).toBe(true);
+    expect(attempts(run)).toEqual({
+      iphone_specs: "succeeded/1",
+      galaxy_specs: "succeeded/1",
+      x_sentiment: "succeeded/2",
+      spec_analyst: "succeeded/1",
+      guide_writer: "succeeded/1",
     });
-    expect(run.state.agents.x_sentiment!.error!.message).toMatch(/fixture failure/);
-    expect(run.state.status).toBe("failed");
+    expect(run.state).toMatchObject({ status: "succeeded", answerFrom: "writer" });
   });
 
   it("does not treat words that merely contain the letters as a failure request", async () => {
-    const { plan } = await generatePlan(provider, "Compare phones for my family");
+    const { plan } = await generatePlan(provider, "Write a phone guide for my family");
     expect(plan.agents.map((a) => a.id)).toContain("owner_sentiment");
   });
 });

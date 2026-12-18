@@ -58,11 +58,17 @@ function checkFields(plan: Plan): string[] {
     }
   }
 
-  if (!ids.has(plan.finalAgentId)) errors.push(`finalAgentId "${plan.finalAgentId}" is not an agent in the plan.`);
+  const writers = agents.filter((a) => a.role === "writer").map((a) => a.id);
+  if (plan.answerForm === "report" && writers.length !== 1) {
+    errors.push(`A report plan needs exactly one agent with role writer; it has ${writers.length}.`);
+  }
+  if (plan.answerForm === "answer" && writers.length) {
+    errors.push(`An answer plan has no writer agent; the conductor answers itself. Remove or change: ${writers.join(", ")}.`);
+  }
   return errors;
 }
 
-/** Cycle check with Kahn's algorithm, depths, and the single-final-agent rule. */
+/** Cycle check with Kahn's algorithm, depths, and in a report plan the rule that everything feeds the writer. */
 function checkGraph(plan: Plan): { ok: true; order: string[]; depths: Record<string, number> } | { ok: false; errors: string[] } {
   const byId = new Map(plan.agents.map((a) => [a.id, a]));
   const dependents = new Map<string, string[]>(plan.agents.map((a) => [a.id, []]));
@@ -96,22 +102,24 @@ function checkGraph(plan: Plan): { ok: true; order: string[]; depths: Record<str
   }
 
   const errors: string[] = [];
-  const finalId = plan.finalAgentId;
-  if (dependents.get(finalId)!.length) {
-    errors.push(`The final agent "${finalId}" must not have dependents, but ${dependents.get(finalId)!.join(", ")} depend on it.`);
-  }
-  // Every other agent must feed the final agent, directly or through others.
-  const feedsFinal = new Set<string>();
-  const stack = [...byId.get(finalId)!.dependsOn];
-  while (stack.length) {
-    const id = stack.pop()!;
-    if (feedsFinal.has(id)) continue;
-    feedsFinal.add(id);
-    stack.push(...byId.get(id)!.dependsOn);
-  }
-  const unused = plan.agents.filter((a) => a.id !== finalId && !feedsFinal.has(a.id)).map((a) => a.id);
-  if (unused.length) {
-    errors.push(`These agents do not feed the final agent "${finalId}": ${unused.join(", ")}. Add them to its dependencies or remove them.`);
+  const writer = plan.answerForm === "report" ? plan.agents.find((a) => a.role === "writer") : undefined;
+  if (writer) {
+    if (dependents.get(writer.id)!.length) {
+      errors.push(`The writer "${writer.id}" must not have dependents, but ${dependents.get(writer.id)!.join(", ")} depend on it.`);
+    }
+    // Every other agent must feed the writer, directly or through others.
+    const feedsWriter = new Set<string>();
+    const stack = [...writer.dependsOn];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (feedsWriter.has(id)) continue;
+      feedsWriter.add(id);
+      stack.push(...byId.get(id)!.dependsOn);
+    }
+    const unused = plan.agents.filter((a) => a !== writer && !feedsWriter.has(a.id)).map((a) => a.id);
+    if (unused.length) {
+      errors.push(`These agents do not feed the writer "${writer.id}": ${unused.join(", ")}. Add them to its dependencies or remove them.`);
+    }
   }
 
   return errors.length ? { ok: false, errors } : { ok: true, order, depths };

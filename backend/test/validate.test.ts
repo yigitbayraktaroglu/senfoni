@@ -5,7 +5,7 @@ import { validatePlan } from "../src/validate";
 const agent = (id: string, dependsOn: string[] = [], extra: Partial<Agent> = {}): Agent => ({
   id,
   name: `Agent ${id}`,
-  role: dependsOn.length ? "writer" : "researcher",
+  role: id === "w" || id === "writer" ? "writer" : "researcher",
   task: `Do the ${id} work.`,
   expectedOutput: "A short summary",
   tools: [],
@@ -13,7 +13,7 @@ const agent = (id: string, dependsOn: string[] = [], extra: Partial<Agent> = {})
   ...extra,
 });
 
-const plan = (agents: Agent[], finalAgentId = agents.at(-1)!.id): Plan => ({ name: "Test plan", finalAgentId, agents });
+const plan = (agents: Agent[], answerForm: Plan["answerForm"] = "report"): Plan => ({ name: "Test plan", answerForm, agents });
 
 function errorsOf(p: unknown): string {
   const r = validatePlan(p);
@@ -55,21 +55,32 @@ describe("validatePlan", () => {
     expect(errorsOf(plan([agent("a", ["a"]), agent("w", ["a"])]))).toMatch(/"a" depends on itself/);
   });
 
-  it("rejects an agent that does not reach the final agent", () => {
-    expect(errorsOf(plan([agent("a"), agent("stray"), agent("w", ["a"])]))).toMatch(/do not feed the final agent "w": stray/);
+  it("rejects an agent that does not reach the writer in a report plan", () => {
+    expect(errorsOf(plan([agent("a"), agent("stray"), agent("w", ["a"])]))).toMatch(/do not feed the writer "w": stray/);
   });
 
-  it("rejects a final agent that others depend on", () => {
-    const msg = errorsOf(plan([agent("a"), agent("w", ["a"]), agent("after", ["w"])], "w"));
+  it("rejects a writer that others depend on", () => {
+    const msg = errorsOf(plan([agent("a"), agent("w", ["a"]), agent("after", ["w"])]));
     expect(msg).toMatch(/"w" must not have dependents/);
   });
 
-  it("rejects an unknown finalAgentId", () => {
-    expect(errorsOf(plan([agent("a"), agent("w", ["a"])], "nobody"))).toMatch(/finalAgentId "nobody"/);
+  it("needs exactly one writer in a report plan", () => {
+    expect(errorsOf(plan([agent("a"), agent("b", ["a"])]))).toMatch(/exactly one agent with role writer; it has 0/);
+    expect(errorsOf(plan([agent("a"), agent("w", ["a"]), agent("writer", ["a"])]))).toMatch(/it has 2/);
+  });
+
+  it("accepts an answer plan with one agent or independent leaves, and no writer", () => {
+    expect(validatePlan(plan([agent("solo")], "answer")).ok).toBe(true);
+    const r = validatePlan(plan([agent("a"), agent("b"), agent("c", ["a"])], "answer"));
+    expect(r.ok && r.depths).toEqual({ a: 0, b: 0, c: 1 });
+  });
+
+  it("rejects a writer in an answer plan", () => {
+    expect(errorsOf(plan([agent("a"), agent("w", ["a"])], "answer"))).toMatch(/answer plan has no writer.*: w/);
   });
 
   it("rejects too few and too many agents", () => {
-    expect(errorsOf(plan([agent("solo")]))).toMatch(/1 agents; it needs 2 to 6/);
+    expect(errorsOf(plan([], "answer"))).toMatch(/0 agents; it needs 1 to 6/);
     const many = Array.from({ length: 7 }, (_, i) => agent(`r${i}`));
     expect(errorsOf(plan([...many, agent("w", many.map((a) => a.id))]))).toMatch(/8 agents/);
   });
@@ -96,7 +107,7 @@ describe("validatePlan", () => {
 
   it("rejects input that is not a plan", () => {
     expect(errorsOf(null)).toMatch(/plan:/);
-    expect(errorsOf({ name: "x", agents: [] })).toMatch(/finalAgentId/);
+    expect(errorsOf({ name: "x", agents: [] })).toMatch(/answerForm/);
   });
 
   it("rejects empty and overlong text", () => {
@@ -113,5 +124,13 @@ describe("fixtures", () => {
     expect(r.ok ? r.depths : r.errors).toEqual({
       iphone_specs: 0, galaxy_specs: 0, owner_sentiment: 0, spec_analyst: 1, guide_writer: 2,
     });
+  });
+
+  it("the failure and answer fixture plans are valid", async () => {
+    for (const name of ["phone-comparison-fail", "phone-answer"]) {
+      const { default: fixture } = await import(`../fixtures/${name}.plan.json`);
+      const r = validatePlan(fixture);
+      expect(r.ok ? true : r.errors).toBe(true);
+    }
   });
 });

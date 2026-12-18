@@ -312,6 +312,21 @@ button:disabled {
   50% { opacity: 0.35; transform: scale(0.75); }
 }
 
+/* The conductor sits apart, above the rows it leads. */
+.conductor-row { padding-bottom: 0.25rem; }
+.row.conductor-row + .row { border-top-color: var(--line); }
+.conductor-card { width: min(100%, 22rem); }
+.conductor-card .card-name { font-size: 1.05rem; }
+
+.card-note {
+  color: var(--amber);
+  font-size: 0.9rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* ---- Detail panel ---------------------------------------------------------- */
 
 .panel-head { padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
@@ -333,6 +348,12 @@ button:disabled {
 
 .notice { margin: 1rem 0 0; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--slip); color: var(--quiet); }
 .notice-fail { color: var(--red); background: #241513; }
+.notice-note { color: var(--text); background: #2a2014; border-left: 3px solid var(--amber); }
+.notice-note strong { color: var(--amber); font-weight: 650; }
+
+.note-list { margin: 0; padding: 0; list-style: none; }
+.note-list li { margin: 0.5rem 0; display: grid; gap: 0.1rem; }
+.note-agent { color: var(--amber); font-weight: 650; }
 
 .output {
   margin: 0;

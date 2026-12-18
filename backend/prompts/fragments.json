@@ -14,7 +14,16 @@
     "noTools": "You have no tools. Work only from your inputs."
   },
   "workerLength": {
-    "final": "Write the final report for the user: a title, a short answer first, then the details, and a Sources section that lists the links from your inputs. At most about 700 words.",
-    "intermediate": "Keep it short: at most about 250 words. Your output goes to other agents, not to the user."
+    "writer": "Write the final report for the user: a title, a short answer first, then the details, and a Sources section that lists the links from your inputs. At most about 700 words.",
+    "intermediate": "Keep it short: at most about 250 words. Your output goes to the conductor and other agents, not to the user."
+  },
+  "closing": {
+    "introFirst": "All agents have finished.",
+    "introAgain": "The agents you sent back, and the agents that depend on them, ran again.",
+    "answer": "Now write the answer for the user. Answer the goal directly in the first sentence, then give only the details that matter. Use Markdown. Cite sources from the results as Markdown links next to the facts they support. At most about 400 words. Do not add facts the results do not support; say plainly what is unknown.",
+    "deliver": "The writer's report is meant to be the result. If it answers the goal well, call deliver_report and write nothing else. Do not rewrite a good report.",
+    "writeReport": "The writer did not finish, so write the report for the user yourself from these results: a title, a short answer first, then the details, and a Sources section with the links from the results. Use Markdown. At most about 700 words. Do not add facts the results do not support.",
+    "sendBack": "If a result is wrong, misses something the goal needs, or failed, you may call send_back instead, with a note for each agent (at most {{maxAgents}}) that says exactly what to fix. Send agents back only for a problem you can see in the results themselves, such as a failure, a missing part of the goal, or a claim without a source; never because a product or fact is newer than what you remember. Usually the results are good enough, and then you answer now. Call a tool on its own, without writing text first.",
+    "noSendBack": "You cannot send agents back any more. Work with these results and say what is missing."
   }
 }

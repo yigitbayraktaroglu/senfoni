@@ -1,16 +1,23 @@
 /**
- * Fixture provider: synthetic plans and agent outputs with realistic timing, through the
- * same planner, scheduler and event path as Grok. Used for offline work and as a demo
- * fallback. A goal containing "fail" returns a plan where one agent fails.
+ * Fixture provider: synthetic plans, agent outputs and conductor turns with realistic
+ * timing, through the same planner, scheduler and event path as Grok. Used for offline
+ * work and as a demo fallback.
+ *
+ * Plans: a goal that asks for a document (guide, report, write-up) gets the report plan,
+ * any other goal the answer plan. A goal containing "fail" gets the report plan with an
+ * agent that fails on its first attempt.
+ * Closing: the conductor answers or delivers at once, except that a goal containing
+ * "retry" (or "fail") makes it send one agent back first.
  */
 import { readFileSync } from "node:fs";
-import type { Source, ToolName } from "../../shared/schemas";
+import type { SendBackNote, Source, ToolName } from "../../shared/schemas";
 import { ProviderError, type ChatMessage, type Provider } from "./provider";
 
 const read = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 
-const PLAN = read("phone-comparison.plan.json");
+const REPORT_PLAN = read("phone-comparison.plan.json");
 const FAILURE_PLAN = read("phone-comparison-fail.plan.json");
+const ANSWER_PLAN = read("phone-answer.plan.json");
 
 interface AgentScript {
   ms: number;
@@ -18,13 +25,22 @@ interface AgentScript {
   output?: string;
   sources?: Source[];
   fail?: string;
+  /** What the agent does on attempt 2 or later; without it every attempt is the same. */
+  retry?: AgentScript;
 }
-const SCRIPTS: Record<string, AgentScript> = JSON.parse(read("phone-comparison.work.json")).agents;
+interface ConductorScript {
+  ms: number;
+  answer: string;
+  sendBack: Record<"retry" | "fail", SendBackNote[]>;
+}
+const WORK = JSON.parse(read("phone-comparison.work.json"));
+const SCRIPTS: Record<string, AgentScript> = WORK.agents;
+const CONDUCTOR: ConductorScript = WORK.conductor;
 
 export interface FixtureOptions {
   /** Delay of a plan call in ms. */
   delayMs?: number;
-  /** Multiplies every agent's duration; tests use a small value. */
+  /** Multiplies every agent's and the conductor's duration; tests use a small value. */
   speed?: number;
 }
 
@@ -34,11 +50,14 @@ export function createFixtureProvider({ delayMs = 800, speed = 1 }: FixtureOptio
 
     async draftPlan(messages, signal) {
       await sleep(delayMs, signal);
-      return wantsFailure(messages) ? FAILURE_PLAN : PLAN;
+      const goal = goalOf(messages);
+      if (/\bfail/i.test(goal)) return FAILURE_PLAN;
+      return wantsDocument(goal) ? REPORT_PLAN : ANSWER_PLAN;
     },
 
-    async work({ agent }, signal, emit) {
-      const script = SCRIPTS[agent.id] ?? genericScript(agent.name);
+    async work({ agent, attempt }, signal, emit) {
+      const base = SCRIPTS[agent.id] ?? genericScript(agent.name);
+      const script = attempt > 1 && base.retry ? base.retry : base;
       const total = script.ms * speed;
 
       // Searches during the first 40% of the time, then the text streams in chunks.
@@ -50,24 +69,52 @@ export function createFixtureProvider({ delayMs = 800, speed = 1 }: FixtureOptio
         await sleep(total * 0.2, signal);
         throw new ProviderError(script.fail);
       }
-      const output = script.output ?? "";
-      const chunks = output.match(/[\s\S]{1,40}/g) ?? [];
-      for (const chunk of chunks) {
-        await sleep((total * 0.6) / chunks.length, signal);
-        emit.delta(chunk);
+      await stream(script.output ?? "", total * 0.6, signal, emit.delta);
+      return { output: script.output ?? "", sources: script.sources ?? [] };
+    },
+
+    async close({ goal, plan, canSendBack, canDeliver }, signal, emit) {
+      const total = CONDUCTOR.ms * speed;
+      if (canSendBack) {
+        const key = /\bfail/i.test(goal) ? "fail" : /\bretry\b/i.test(goal) ? "retry" : null;
+        const notes = key ? CONDUCTOR.sendBack[key].filter((n) => plan.agents.some((a) => a.id === n.agentId)) : [];
+        if (notes.length) {
+          await sleep(total * 0.5, signal);
+          return { kind: "send_back", notes };
+        }
       }
-      return { output, sources: script.sources ?? [] };
+      if (canDeliver) {
+        await sleep(total * 0.5, signal);
+        return { kind: "deliver" };
+      }
+      const text =
+        plan.answerForm === "answer"
+          ? CONDUCTOR.answer
+          : "# Phone buying guide\n\nThe writer did not finish, so the conductor wrote this short guide from the agents' results. (synthetic demo data)";
+      await stream(text, total, signal, emit.delta);
+      return { kind: "answer", text };
     },
   };
 }
 
-function wantsFailure(messages: ChatMessage[]): boolean {
-  const goal = messages.find((m) => m.role === "user")?.content ?? "";
-  return /\bfail/i.test(goal);
+function goalOf(messages: ChatMessage[]): string {
+  return messages.find((m) => m.role === "user")?.content ?? "";
+}
+
+function wantsDocument(goal: string): boolean {
+  return /\b(guide|report|write-?up|document|article|brief)\b/i.test(goal);
 }
 
 function genericScript(name: string): AgentScript {
   return { ms: 1500, searches: [], output: `${name} finished (synthetic demo data).`, sources: [] };
+}
+
+async function stream(text: string, ms: number, signal: AbortSignal, emit: (chunk: string) => void): Promise<void> {
+  const chunks = text.match(/[\s\S]{1,40}/g) ?? [];
+  for (const chunk of chunks) {
+    await sleep(ms / chunks.length, signal);
+    emit(chunk);
+  }
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {

@@ -5,7 +5,7 @@ import { ProviderError, type ChatMessage, type Provider } from "../src/provider"
 
 const validPlan = JSON.stringify({
   name: "Two step",
-  finalAgentId: "writer",
+  answerForm: "report",
   agents: [
     { id: "research", name: "Researcher", role: "researcher", task: "Find facts.", expectedOutput: "Facts", tools: ["web_search"], dependsOn: [] },
     { id: "writer", name: "Writer", role: "writer", task: "Write it up.", expectedOutput: "Report", tools: [], dependsOn: ["research"] },
@@ -25,6 +25,7 @@ function scripted(...drafts: Array<string | Error>) {
       return next ?? validPlan;
     },
     work: async () => { throw new Error("not used in planner tests"); },
+    close: async () => { throw new Error("not used in planner tests"); },
   };
   return { provider, calls };
 }
@@ -76,9 +77,11 @@ describe("generatePlan", () => {
     expect(err.code).toBe("PLAN_TIMEOUT");
   });
 
-  it("returns the fixture plan in fixture mode", async () => {
-    const res = await generatePlan(createFixtureProvider({ delayMs: 0 }), "anything");
-    expect(res.mode).toBe("fixture");
-    expect(res.plan.finalAgentId).toBe("guide_writer");
+  it("returns a fixture plan in fixture mode: an answer, or a report when the goal asks for a document", async () => {
+    const fixture = createFixtureProvider({ delayMs: 0 });
+    const answer = await generatePlan(fixture, "Which phone lasts longer?");
+    expect(answer).toMatchObject({ mode: "fixture", plan: { answerForm: "answer" } });
+    const report = await generatePlan(fixture, "Write a buying guide");
+    expect(report.plan.answerForm).toBe("report");
   });
 });

@@ -2,18 +2,8 @@ import { useEffect, useState } from "react";
 import { RunEventSchema, type RunEventType } from "../../shared/schemas";
 import { applyEvent, initialRunState, type RunState } from "../../shared/runState";
 
-const EVENT_TYPES: RunEventType[] = [
-  "run.started",
-  "agent.started",
-  "agent.searched",
-  "agent.delta",
-  "agent.succeeded",
-  "agent.failed",
-  "agent.skipped",
-  "report.created",
-  "run.succeeded",
-  "run.failed",
-];
+/** Every event type, from the schema, so a new event cannot be missed here. */
+const EVENT_TYPES: RunEventType[] = RunEventSchema.options.map((option) => option.shape.type.value);
 
 /**
  * Opens the run's event stream and folds it with the shared reducer.

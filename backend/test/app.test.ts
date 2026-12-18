@@ -17,7 +17,7 @@ describe("API", () => {
   });
 
   it("returns a validated plan from POST /api/plan", async () => {
-    const res = await post(fixtureApp, { goal: "Compare two phones" });
+    const res = await post(fixtureApp, { goal: "Compare two phones and write a buying guide" });
     expect(res.status).toBe(200);
     const body = await json(res);
     expect(body).toMatchObject({ mode: "fixture", attempts: 1, depths: { guide_writer: 2 } });
@@ -39,12 +39,13 @@ describe("API", () => {
       mode: "grok",
       draftPlan: async () => { throw new ProviderError("The Grok API request failed (503)."); },
       work: notUsed,
+      close: notUsed,
     };
     const res = await post(createApp({ provider: broken }), { goal: "x" });
     expect(res.status).toBe(502);
     expect(await json(res)).toEqual({ error: { code: "PROVIDER_ERROR", message: "The Grok API request failed (503)." } });
 
-    const invalid: Provider = { mode: "grok", draftPlan: async () => "{}", work: notUsed };
+    const invalid: Provider = { mode: "grok", draftPlan: async () => "{}", work: notUsed, close: notUsed };
     const res2 = await post(createApp({ provider: invalid }), { goal: "x" });
     expect(res2.status).toBe(422);
     expect((await json(res2)).error.code).toBe("PLAN_INVALID");

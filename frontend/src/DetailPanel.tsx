@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Agent, Plan } from "../../shared/schemas";
-import type { AgentState } from "../../shared/runState";
-import { formatDuration, statusLabel } from "./ListView";
+import type { AgentState, RunState } from "../../shared/runState";
+import { conductorLabel, formatDuration, statusLabel } from "./ListView";
 
 interface DetailPanelProps {
   plan: Plan | null;
@@ -33,11 +33,17 @@ export function DetailPanel({ plan, agent, state }: DetailPanelProps) {
           <span className="status-dot" aria-hidden="true" />
           {statusLabel(status)}
           {duration ? ` in ${duration}` : null}
+          {state && state.attempt > 1 ? `, attempt ${state.attempt}` : null}
           <span className="panel-role">{agent.role}</span>
         </p>
         <p className="panel-task">{agent.task}</p>
       </header>
 
+      {state?.note ? (
+        <p className="notice notice-note" role="status">
+          <strong>The conductor sent it back:</strong> {state.note}
+        </p>
+      ) : null}
       {status === "failed" && state?.error ? (
         <p className="notice notice-fail" role="status">
           {state.error.message}
@@ -104,8 +110,84 @@ export function DetailPanel({ plan, agent, state }: DetailPanelProps) {
   );
 }
 
+/** The conductor: what it is doing, the agents it sent back, and its answer as it streams. */
+export function ConductorPanel({ plan, run }: { plan: Plan; run: RunState | null }) {
+  const names = new Map(plan.agents.map((item) => [item.id, item.name]));
+  const conductor = run?.conductor;
+  const phase = conductor?.phase ?? "planned";
+  const writer = plan.agents.find((a) => a.role === "writer");
+  const delivered = run?.answerFrom === "writer" && writer ? run.agents[writer.id]?.text ?? "" : "";
+  const closing = phase === "closing";
+  const failed = run?.status === "failed";
+
+  return (
+    <aside className="panel" aria-label="Conductor details">
+      <header className="panel-head">
+        <h2>Conductor</h2>
+        <p className="panel-status" data-status={closing ? "running" : phase === "answered" || phase === "delivered" ? "succeeded" : failed ? "failed" : "waiting"}>
+          <span className="status-dot" aria-hidden="true" />
+          {failed && run?.error ? "Run failed" : conductorLabel(phase)}
+          {conductor && conductor.round > 1 ? `, round ${conductor.round}` : null}
+        </p>
+        <p className="panel-task">
+          {plan.answerForm === "report"
+            ? `Planned this team, then reviews ${writer?.name ?? "the writer"}'s report and delivers it, or sends agents back to fix it.`
+            : "Planned this team, then reviews the results and answers you itself, or sends agents back to fix them first."}
+        </p>
+      </header>
+
+      {failed && run?.error ? (
+        <p className="notice notice-fail" role="status">
+          {run.error.message}
+        </p>
+      ) : null}
+
+      <section>
+        <h3>{run?.answerFrom === "writer" ? "Delivered report" : "Answer"}</h3>
+        {run?.answerFrom === "writer" ? (
+          <Output key="delivered" text={delivered} streaming={false} waiting={false} />
+        ) : (
+          <Output
+            key="answer"
+            text={run?.answer ?? ""}
+            streaming={closing}
+            waiting={!closing}
+            waitingText="Comes when the agents are done and the conductor has reviewed their work."
+          />
+        )}
+      </section>
+
+      <section>
+        <h3>Sent back{conductor?.notes.length ? ` (${conductor.notes.length})` : ""}</h3>
+        {conductor?.notes.length ? (
+          <ul className="note-list">
+            {conductor.notes.map((n, index) => (
+              <li key={`${n.round}-${n.agentId}-${index}`}>
+                <span className="note-agent">{names.get(n.agentId) ?? n.agentId}</span>
+                <span>{n.note}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="quiet">{phase === "answered" || phase === "delivered" ? "Nothing. The first results were good enough." : "Nothing yet."}</p>
+        )}
+      </section>
+    </aside>
+  );
+}
+
 /** Streamed text that keeps the newest line in view, unless the reader scrolled up. */
-function Output({ text, streaming, waiting }: { text: string; streaming: boolean; waiting: boolean }) {
+function Output({
+  text,
+  streaming,
+  waiting,
+  waitingText = "Starts when its inputs are ready.",
+}: {
+  text: string;
+  streaming: boolean;
+  waiting: boolean;
+  waitingText?: string;
+}) {
   const ref = useRef<HTMLPreElement>(null);
   const pinned = useRef(true);
 
@@ -115,7 +197,7 @@ function Output({ text, streaming, waiting }: { text: string; streaming: boolean
   }, [text, streaming]);
 
   if (!text) {
-    return <p className="quiet">{waiting ? "Starts when its inputs are ready." : streaming ? "Working…" : "No output."}</p>;
+    return <p className="quiet">{waiting ? waitingText : streaming ? "Working…" : "No output."}</p>;
   }
   return (
     <pre

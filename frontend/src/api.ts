@@ -56,10 +56,10 @@ export function generatePlan(goal: string): Promise<PlanResponse> {
   });
 }
 
-export function startRun(plan: Plan): Promise<RunCreatedResponse> {
+export function startRun(goal: string, plan: Plan): Promise<RunCreatedResponse> {
   return send("/api/runs", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ plan }),
+    body: JSON.stringify({ goal, plan }),
   });
 }

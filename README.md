@@ -1,6 +1,12 @@
 # Senfoni
 
-**Your agents, conducted.** Senfoni turns a goal into a small team of AI agents. A planner writes the team as a dependency graph, the agents run in parallel where they can, and the last agent writes a Markdown report. The browser shows every agent's progress live.
+**Your agents, conducted.** Senfoni turns a goal into a small team of AI agents, led by a conductor. The conductor plans the team as a dependency graph, the agents run in parallel where they can, and then the conductor reads their results. It answers you itself, or delivers a report when you asked for one, and it can send agents back to fix their work first. The browser shows every step live.
+
+## How a run works
+
+1. **Plan.** The conductor picks the agents, their tasks, tools and dependencies, and the form of the result: a direct answer, or a report written by a writer agent when the goal asks for a document.
+2. **Perform.** Agents with no dependencies start at once; the others start when their inputs are ready. At most three run at the same time.
+3. **Close.** The conductor reviews every result in the same conversation it planned in. It writes the answer, delivers the writer's report, or sends up to two agents back with a note; those agents and the ones that depend on them run again, and the conductor closes once more. Sending back is optional and happens at most once per run.
 
 ## Requirements
 
@@ -35,7 +41,7 @@ Open http://localhost:5173. Without a `backend/.env`, the API starts in fixture 
 
 The API runs in one of two modes, chosen by `PROVIDER_MODE`.
 
-- **`fixture`** (default): synthetic plans and agent outputs with realistic timing. It goes through the same planner, scheduler, event stream and report as a live run. Every goal returns the same phone-comparison plan. A goal containing "fail" returns a plan where one agent fails and its dependents are skipped. Reports from fixture runs say they hold synthetic data.
+- **`fixture`** (default): synthetic plans, agent outputs and conductor replies with realistic timing. It goes through the same planner, scheduler, event stream and result file as a live run. A goal that asks for a guide, report or write-up gets a phone buying guide plan; any other goal gets a short phone battery answer. A goal containing "retry" makes the conductor send one agent back. A goal containing "fail" makes one agent fail on its first attempt, and the conductor sends it back. Results from fixture runs say they hold synthetic data.
 - **`grok`**: real runs on xAI's Grok with web and X search.
 
 To set up live runs, copy the example file and fill it in:
@@ -67,7 +73,8 @@ PROVIDER_MODE=fixture npm run dev
 
 1. Type a goal and press **Generate**. The plan appears as rows: agents with no dependencies sit in Row 1, and each later row waits on the rows above.
 2. Press **Perform**. Cards change status as agents start, finish, fail or are skipped. Click a card to see its task, searches, streamed text and sources.
-3. When the run finishes, **Download report** gives the final Markdown report. Reports are also saved to `backend/runs/<runId>/report.md`.
+3. The conductor's card sits above the rows. It lights up while the conductor reviews, and its panel shows the answer as it streams and any agents it sent back. A sent-back agent shows its attempt number and the conductor's note.
+4. When the run finishes, **Download answer** or **Download report** gives the result as Markdown. It is also saved to `backend/runs/<runId>/report.md`.
 
 Editing the goal clears the plan. The goal is locked while a run is active, and only one run can be active at a time.
 
@@ -77,17 +84,17 @@ Editing the goal clears the plan. The goal is locked while a run is active, and 
 | --- | --- |
 | `GET /api/health` | `{ ok, mode }` |
 | `POST /api/plan` | `{ goal }` → a validated plan with execution order and depths |
-| `POST /api/runs` | `{ plan }` → `{ runId }`; `409 RUN_ACTIVE` if a run is already active |
+| `POST /api/runs` | `{ goal, plan }` → `{ runId }`; `409 RUN_ACTIVE` if a run is already active |
 | `GET /api/runs/:id` | Current run state |
 | `GET /api/runs/:id/events` | Server-sent events for the run; supports `Last-Event-ID` to resume |
-| `GET /api/runs/:id/report` | The final report as Markdown |
+| `GET /api/runs/:id/report` | The result (answer or report) as Markdown |
 
 ## Project layout
 
 | Path | What |
 | --- | --- |
-| `backend/src/` | Hono API: planner, scheduler, Grok and fixture providers, run store, report |
-| `backend/prompts/` | Planner and worker prompt templates (`{{placeholder}}` Markdown files and `fragments.json`) |
+| `backend/src/` | Hono API: planner, scheduler with the conductor's closing turns, Grok and fixture providers, run store, result file |
+| `backend/prompts/` | Conductor and worker prompt templates (`{{placeholder}}` Markdown files and `fragments.json`) |
 | `backend/fixtures/` | Synthetic plans and agent scripts for fixture mode |
 | `backend/test/` | Vitest tests |
 | `backend/scripts/smoke.ts` | Live API smoke test |

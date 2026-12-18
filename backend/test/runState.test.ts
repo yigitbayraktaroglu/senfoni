@@ -17,22 +17,33 @@ describe("run state", () => {
     seq = 0;
     const s = fold([
       ev({ type: "run.started", mode: "fixture", agentIds: ["a", "b", "w"] }),
-      ev({ type: "agent.started", agentId: "a" }),
+      ev({ type: "agent.started", agentId: "a", attempt: 1 }),
       ev({ type: "agent.searched", agentId: "a", tool: "web_search", query: "q", sources: [{ url: "https://example.com" }] }),
       ev({ type: "agent.delta", agentId: "a", text: "Hel" }),
       ev({ type: "agent.delta", agentId: "a", text: "lo" }),
       ev({ type: "agent.succeeded", agentId: "a", output: "Hello.", sources: [{ url: "https://example.com" }] }),
-      ev({ type: "report.created", bytes: 42 }),
+      ev({ type: "conductor.closing", round: 1 }),
+      ev({ type: "answer.delta", text: "Yes" }),
+      ev({ type: "answer.delta", text: "." }),
+      ev({ type: "answer.created", from: "conductor", bytes: 42 }),
       ev({ type: "run.succeeded" }),
     ]);
-    expect(s).toMatchObject({ status: "succeeded", mode: "fixture", reportBytes: 42, lastSeq: 7 });
+    expect(s).toMatchObject({
+      status: "succeeded",
+      mode: "fixture",
+      reportBytes: 42,
+      lastSeq: 10,
+      answer: "Yes.",
+      answerFrom: "conductor",
+      conductor: { phase: "answered", round: 1 },
+    });
     expect(s.agents.a).toMatchObject({ status: "succeeded", text: "Hello.", searches: [{ query: "q" }] });
     expect(s.agents.b!.status).toBe("waiting");
   });
 
   it("shows streamed text before success", () => {
     seq = 0;
-    const s = fold([ev({ type: "agent.started", agentId: "a" }), ev({ type: "agent.delta", agentId: "a", text: "Par" }), ev({ type: "agent.delta", agentId: "a", text: "tial" })]);
+    const s = fold([ev({ type: "agent.started", agentId: "a", attempt: 1 }), ev({ type: "agent.delta", agentId: "a", text: "Par" }), ev({ type: "agent.delta", agentId: "a", text: "tial" })]);
     expect(s.agents.a).toMatchObject({ status: "running", text: "Partial" });
   });
 
@@ -41,7 +52,7 @@ describe("run state", () => {
     const s = fold([
       ev({ type: "agent.failed", agentId: "a", error: { code: "AGENT_TIMEOUT", message: "Took too long." } }),
       ev({ type: "agent.skipped", agentId: "w", reason: "dependency_failed", blockedBy: "a" }),
-      ev({ type: "run.failed", error: { code: "FINAL_AGENT_FAILED", message: "x" } }),
+      ev({ type: "run.failed", error: { code: "CONDUCTOR_FAILED", message: "x" } }),
     ]);
     expect(s.agents.a).toMatchObject({ status: "failed", error: { code: "AGENT_TIMEOUT" } });
     expect(s.agents.w).toMatchObject({ status: "skipped", skipReason: "dependency_failed", blockedBy: "a" });
@@ -58,8 +69,35 @@ describe("run state", () => {
   it("does not mutate the previous state", () => {
     seq = 0;
     const before = initialRunState("r1", ["a"]);
-    const after = applyEvent(before, ev({ type: "agent.started", agentId: "a" }));
+    const after = applyEvent(before, ev({ type: "agent.started", agentId: "a", attempt: 1 }));
     expect(before.agents.a!.status).toBe("waiting");
     expect(after.agents.a!.status).toBe("running");
+  });
+
+  it("resets an agent the conductor sent back and counts its attempts", () => {
+    seq = 0;
+    const s = fold([
+      ev({ type: "agent.started", agentId: "a", attempt: 1 }),
+      ev({ type: "agent.failed", agentId: "a", error: { code: "PROVIDER_ERROR", message: "No." } }),
+      ev({ type: "agent.skipped", agentId: "w", reason: "dependency_failed", blockedBy: "a" }),
+      ev({ type: "conductor.closing", round: 1 }),
+      ev({ type: "conductor.sentBack", round: 1, notes: [{ agentId: "a", note: "Try again." }] }),
+      ev({ type: "agent.reset", agentId: "a", note: "Try again." }),
+      ev({ type: "agent.reset", agentId: "w" }),
+      ev({ type: "agent.started", agentId: "a", attempt: 2 }),
+    ]);
+    expect(s.agents.a).toMatchObject({ status: "running", attempt: 2, note: "Try again.", error: undefined });
+    expect(s.agents.w).toMatchObject({ status: "waiting", skipReason: undefined, blockedBy: undefined, note: undefined });
+    expect(s.conductor).toEqual({ phase: "sentBack", round: 1, notes: [{ agentId: "a", note: "Try again.", round: 1 }] });
+  });
+
+  it("drops a discarded answer and marks a delivered report", () => {
+    seq = 0;
+    const s = fold([
+      ev({ type: "answer.delta", text: "Thinking" }),
+      ev({ type: "answer.discarded" }),
+      ev({ type: "answer.created", from: "writer", bytes: 10 }),
+    ]);
+    expect(s).toMatchObject({ answer: "", answerFrom: "writer", conductor: { phase: "delivered" } });
   });
 });

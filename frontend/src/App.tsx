@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { PlanResponse } from "../../shared/schemas";
 import { isTerminal, type RunState } from "../../shared/runState";
 import { ApiRequestError, generatePlan, getHealth, startRun } from "./api";
-import { DetailPanel } from "./DetailPanel";
-import { ListView } from "./ListView";
+import { ConductorPanel, DetailPanel } from "./DetailPanel";
+import { CONDUCTOR_ID, ListView } from "./ListView";
 import { useRunStream } from "./runReducer";
 
 const DEMO_GOAL = "Compare the iPhone 17 Pro and Galaxy S26 Ultra and write a buying guide.";
@@ -62,11 +62,11 @@ export function App() {
   }
 
   async function onPerform() {
-    if (!plan || goal !== planGoal) return;
+    if (!plan || planGoal === null || goal !== planGoal) return;
     setStarting(true);
     setError(null);
     try {
-      const created = await startRun(plan.plan);
+      const created = await startRun(planGoal, plan.plan);
       setRunId(created.runId);
     } catch (err) {
       setError(messageOf(err));
@@ -76,7 +76,8 @@ export function App() {
   }
 
   const followedId = followAgent(plan, run);
-  const selectedId = pinnedId && plan?.plan.agents.some((agent) => agent.id === pinnedId) ? pinnedId : followedId;
+  const pinnedValid = pinnedId === CONDUCTOR_ID || (pinnedId !== null && plan?.plan.agents.some((agent) => agent.id === pinnedId));
+  const selectedId = pinnedValid ? pinnedId : followedId;
   const selected = plan?.plan.agents.find((agent) => agent.id === selectedId) ?? null;
   const badge = run?.mode ?? healthMode;
   const barError = error ?? connectionError;
@@ -137,14 +138,18 @@ export function App() {
           {barError ? <p className="bar-error">{barError}</p> : null}
           {run?.reportBytes ? (
             <a className="report" href={`/api/runs/${run.runId}/report`} download>
-              Download report
+              {plan?.plan.answerForm === "report" ? "Download report" : "Download answer"}
             </a>
           ) : null}
         </div>
       </header>
       <div className="stage">
         <ListView plan={plan} run={run} selectedId={selectedId} onSelect={setPinnedId} />
-        <DetailPanel plan={plan?.plan ?? null} agent={selected} state={selectedId ? (run?.agents[selectedId] ?? null) : null} />
+        {plan && selectedId === CONDUCTOR_ID ? (
+          <ConductorPanel plan={plan.plan} run={run} />
+        ) : (
+          <DetailPanel plan={plan?.plan ?? null} agent={selected} state={selectedId ? (run?.agents[selectedId] ?? null) : null} />
+        )}
       </div>
     </div>
   );
@@ -162,8 +167,11 @@ function Elapsed({ startedAt, endedAt, running }: { startedAt?: number; endedAt?
   return <span className="elapsed"> {formatElapsed(startedAt, endedAt)}</span>;
 }
 
+/** Until a card is clicked, the panel follows the conductor while it reviews or after it answered, else the agent that started last. */
 function followAgent(plan: PlanResponse | null, run: RunState | null): string | null {
   if (!plan) return null;
+  const phase = run?.conductor.phase;
+  if (phase === "closing" || phase === "answered" || phase === "delivered") return CONDUCTOR_ID;
   let best: { id: string; at: number } | null = null;
   for (const id of plan.order) {
     const startedAt = run?.agents[id]?.startedAt;
@@ -199,6 +207,8 @@ function Progress({ run, total }: { run: RunState; total: number }) {
 
 function statusText(planning: boolean, hasPlan: boolean, run: RunState | null): string {
   if (planning) return "Generating the plan";
+  if (run?.conductor.phase === "closing") return "Conductor reviewing";
+  if (run?.conductor.phase === "sentBack") return "Agents working again";
   if (run?.status === "pending" || run?.status === "running") return "Performing";
   if (run?.status === "succeeded") return "Finished";
   if (run?.status === "failed") return "Run failed";

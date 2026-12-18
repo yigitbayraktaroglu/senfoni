@@ -1,5 +1,5 @@
 {
-  "_note": "Synthetic outputs for fixture mode. Not real data; every source is an example.com placeholder.",
+  "_note": "Synthetic outputs for fixture mode. Not real data; every source is an example.com placeholder. An agent's retry is what it returns on attempt 2 or later.",
   "agents": {
     "iphone_specs": {
       "ms": 2400,
@@ -29,7 +29,37 @@
           "url": "https://example.com/demo/iphone-17-pro-review",
           "title": "iPhone 17 Pro review (synthetic demo data)"
         }
-      ]
+      ],
+      "retry": {
+        "ms": 1800,
+        "searches": [
+          {
+            "tool": "web_search",
+            "query": "iPhone 17 Pro battery test hours source",
+            "sources": [
+              {
+                "url": "https://example.com/demo/iphone-17-pro-battery-test",
+                "title": "iPhone 17 Pro battery test (synthetic demo data)"
+              }
+            ]
+          }
+        ],
+        "output": "**iPhone 17 Pro, second attempt** (synthetic demo data)\n\n- Price: $1,099 (256 GB)\n- Battery: 4,100 mAh, about 7.5 h screen-on time in tests\n- Cameras: 48 MP main, 48 MP ultra-wide, 48 MP 5x telephoto\n- Display: 6.3\" OLED, 120 Hz, 2,800 nits peak\n\nSources: [spec sheet](https://example.com/demo/iphone-17-pro-specs), [review](https://example.com/demo/iphone-17-pro-review)\n\nBattery figure checked against a second test: 7.4 h, so about 7.5 h holds. [battery test](https://example.com/demo/iphone-17-pro-battery-test)",
+        "sources": [
+          {
+            "url": "https://example.com/demo/iphone-17-pro-specs",
+            "title": "iPhone 17 Pro spec sheet (synthetic demo data)"
+          },
+          {
+            "url": "https://example.com/demo/iphone-17-pro-review",
+            "title": "iPhone 17 Pro review (synthetic demo data)"
+          },
+          {
+            "url": "https://example.com/demo/iphone-17-pro-battery-test",
+            "title": "iPhone 17 Pro battery test (synthetic demo data)"
+          }
+        ]
+      }
     },
     "galaxy_specs": {
       "ms": 3000,
@@ -93,7 +123,24 @@
           "sources": []
         }
       ],
-      "fail": "The X search service did not respond (fixture failure)."
+      "fail": "The X search service did not respond (fixture failure).",
+      "retry": {
+        "ms": 1800,
+        "searches": [
+          {
+            "tool": "x_search",
+            "query": "\"iPhone 17 Pro\" OR \"S26 Ultra\" owners battery camera",
+            "sources": []
+          }
+        ],
+        "output": "**Owner sentiment on X, second attempt** (synthetic demo data)\n\n- iPhone 17 Pro: praised for video and smooth software; complaints about heat while gaming.\n- Galaxy S26 Ultra: praised for battery life and zoom; complaints about weight.\n\nSource: [sample posts](https://example.com/demo/x-sentiment)",
+        "sources": [
+          {
+            "url": "https://example.com/demo/x-sentiment",
+            "title": "Sample owner posts (synthetic demo data)"
+          }
+        ]
+      }
     },
     "spec_analyst": {
       "ms": 2200,
@@ -106,6 +153,24 @@
       "searches": [],
       "output": "# iPhone 17 Pro vs Galaxy S26 Ultra: buying guide\n\n> Fixture run: all figures are synthetic demo data.\n\n## Short answer\n\nBuy the **Galaxy S26 Ultra** for battery life and long zoom. Buy the **iPhone 17 Pro** for a lower price, a smaller body and video.\n\n## Comparison\n\n| Category | iPhone 17 Pro | Galaxy S26 Ultra |\n| --- | --- | --- |\n| Price | $1,099 | $1,299 |\n| Battery | 7.5 h screen-on | 8.5 h screen-on |\n| Zoom | 5x | 10x |\n| Display | 6.3\" | 6.9\" with S Pen |\n\n## What owners say\n\niPhone owners like the video and dislike the heat while gaming. Galaxy owners like the battery and dislike the weight.\n\n## Sources\n\n- [iPhone 17 Pro spec sheet](https://example.com/demo/iphone-17-pro-specs)\n- [Galaxy S26 Ultra spec sheet](https://example.com/demo/galaxy-s26-ultra-specs)\n- [Sample owner posts](https://example.com/demo/x-sentiment)",
       "sources": []
+    }
+  },
+  "conductor": {
+    "ms": 1500,
+    "answer": "**The Galaxy S26 Ultra lasts longer on a charge.** (synthetic demo data)\n\nIn the agents' tests the Galaxy ran about 8.5 h of screen-on time against about 7.5 h for the iPhone 17 Pro, helped by its larger 5,000 mAh battery. If battery life is what matters most, pick the Galaxy; the iPhone is lighter and costs $200 less.\n\nSources: [iPhone spec sheet](https://example.com/demo/iphone-17-pro-specs), [Galaxy spec sheet](https://example.com/demo/galaxy-s26-ultra-specs)",
+    "sendBack": {
+      "retry": [
+        {
+          "agentId": "iphone_specs",
+          "note": "The battery figure has only one source. Check it against a second battery test and cite it."
+        }
+      ],
+      "fail": [
+        {
+          "agentId": "x_sentiment",
+          "note": "You failed to answer. Try the X search again and report owner sentiment for both phones."
+        }
+      ]
     }
   }
 }

@@ -79,7 +79,7 @@ const agent: Agent = {
   id: "galaxy", name: "Galaxy researcher", role: "researcher", task: "Find Galaxy specs.", expectedOutput: "Specs",
   tools: ["web_search"], dependsOn: [],
 };
-const req = (extra: Partial<WorkRequest> = {}): WorkRequest => ({ agent, inputs: [], isFinal: false, ...extra });
+const req = (extra: Partial<WorkRequest> = {}): WorkRequest => ({ agent, inputs: [], isWriter: false, attempt: 1, ...extra });
 
 describe("worker prompts", () => {
   it("states the task, tools and search limit", () => {
@@ -93,9 +93,9 @@ describe("worker prompts", () => {
     expect(workerSystemPrompt(req(), new Date("2026-12-18T12:00:00Z"))).toContain("Today is 2026-12-18.");
   });
 
-  it("tells tool-less and final agents what they are", () => {
+  it("tells tool-less agents and the writer what they are", () => {
     const writer = { ...agent, role: "writer" as const, tools: [] };
-    const p = workerSystemPrompt(req({ agent: writer, isFinal: true }));
+    const p = workerSystemPrompt(req({ agent: writer, isWriter: true }));
     expect(p).toContain("You have no tools.");
     expect(p).toMatch(/final report for the user/);
   });
@@ -106,12 +106,31 @@ describe("worker prompts", () => {
     expect(msg).toMatch(/Do your task now: Find Galaxy specs\.$/);
   });
 
+  it("adds the conductor's note and the previous answer on a retry", () => {
+    const msg = workerUserMessage(req({ attempt: 2, retry: { note: "Cite the battery test.", previousOutput: "Old facts." } }));
+    expect(msg).toContain('sent you back to work again with this note:\n"""\nCite the battery test.\n"""');
+    expect(msg).toContain('Your previous answer:\n"""\nOld facts.\n"""');
+    expect(msg).toMatch(/not only the changes\.\n\nDo your task now: Find Galaxy specs\.$/);
+    const failed = workerUserMessage(req({ attempt: 2, retry: { note: "Try again." } }));
+    expect(failed).not.toContain("previous answer");
+  });
+
   it("splits the input budget evenly and marks cuts", () => {
     const long = { agentId: "a", name: "A", output: "x".repeat(100), sources: [] };
     const short = { agentId: "b", name: "B", output: "short", sources: [] };
     const [a, b] = truncateInputs([long, short], 100);
     expect(a!.output).toBe(`${"x".repeat(50)}\n[truncated]`);
     expect(b!.output).toBe("short");
+  });
+});
+
+describe("function calls", () => {
+  it("collects the conductor's function calls next to its text", () => {
+    const { c } = collect();
+    c.handle({ type: "response.output_text.delta", delta: "Hmm " });
+    c.handle({ type: "response.output_item.done", item: { type: "function_call", name: "send_back", arguments: '{"agents":[]}' } });
+    expect(c.calls).toEqual([{ name: "send_back", arguments: '{"agents":[]}' }]);
+    expect(c.textSoFar).toBe("Hmm");
   });
 });
 

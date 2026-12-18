@@ -1,0 +1,28 @@
+{
+  "name": "Phone battery answer (fixture)",
+  "answerForm": "answer",
+  "agents": [
+    {
+      "id": "iphone_specs",
+      "name": "iPhone researcher",
+      "role": "researcher",
+      "task": "Collect price, battery, camera and display specs for the iPhone 17 Pro.",
+      "expectedOutput": "Key specs with source links",
+      "tools": [
+        "web_search"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "galaxy_specs",
+      "name": "Galaxy researcher",
+      "role": "researcher",
+      "task": "Collect price, battery, camera and display specs for the Galaxy S26 Ultra.",
+      "expectedOutput": "Key specs with source links",
+      "tools": [
+        "web_search"
+      ],
+      "dependsOn": []
+    }
+  ]
+}

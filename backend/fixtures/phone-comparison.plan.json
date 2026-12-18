@@ -1,6 +1,6 @@
 {
   "name": "Phone buying guide (fixture)",
-  "finalAgentId": "guide_writer",
+  "answerForm": "report",
   "agents": [
     {
       "id": "iphone_specs",
@@ -8,7 +8,9 @@
       "role": "researcher",
       "task": "Collect price, battery, camera and display specs for the iPhone 17 Pro.",
       "expectedOutput": "Key specs with source links",
-      "tools": ["web_search"],
+      "tools": [
+        "web_search"
+      ],
       "dependsOn": []
     },
     {
@@ -17,7 +19,9 @@
       "role": "researcher",
       "task": "Collect price, battery, camera and display specs for the Galaxy S26 Ultra.",
       "expectedOutput": "Key specs with source links",
-      "tools": ["web_search"],
+      "tools": [
+        "web_search"
+      ],
       "dependsOn": []
     },
     {
@@ -26,7 +30,9 @@
       "role": "researcher",
       "task": "Summarize what owners on X say about the iPhone 17 Pro and Galaxy S26 Ultra in the last month.",
       "expectedOutput": "Recurring praise and complaints per phone",
-      "tools": ["x_search"],
+      "tools": [
+        "x_search"
+      ],
       "dependsOn": []
     },
     {
@@ -36,7 +42,10 @@
       "task": "Compare the two phones' specs side by side and note where each one clearly wins.",
       "expectedOutput": "Comparison table and verdict per category",
       "tools": [],
-      "dependsOn": ["iphone_specs", "galaxy_specs"]
+      "dependsOn": [
+        "iphone_specs",
+        "galaxy_specs"
+      ]
     },
     {
       "id": "guide_writer",
@@ -45,7 +54,10 @@
       "task": "Write a Markdown buying guide for the iPhone 17 Pro and Galaxy S26 Ultra from the comparison and owner sentiment, citing sources.",
       "expectedOutput": "Markdown buying guide with sources",
       "tools": [],
-      "dependsOn": ["spec_analyst", "owner_sentiment"]
+      "dependsOn": [
+        "spec_analyst",
+        "owner_sentiment"
+      ]
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "name": "Phone buying guide (fixture, failure)",
-  "finalAgentId": "guide_writer",
+  "answerForm": "report",
   "agents": [
     {
       "id": "iphone_specs",
@@ -28,7 +28,7 @@
       "id": "x_sentiment",
       "name": "X sentiment scout",
       "role": "researcher",
-      "task": "Summarize what owners on X say about the iPhone 17 Pro and Galaxy S26 Ultra; this fixture agent always fails to show failure handling.",
+      "task": "Summarize what owners on X say about the iPhone 17 Pro and Galaxy S26 Ultra; this fixture agent fails on its first attempt to show how the conductor handles a failure.",
       "expectedOutput": "Recurring praise and complaints per phone",
       "tools": [
         "x_search"
