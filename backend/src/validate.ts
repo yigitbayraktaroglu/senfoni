@@ -1,13 +1,14 @@
 /**
  * Checks a planner draft against the plan rules and returns either the plan with its
  * execution order and depths, or a list of readable errors that the planner can send
- * back to the model for one correction attempt.
+ * back to the model for correction.
  */
+import { operationError } from "./olostep";
 import { PLAN_LIMITS, PlanSchema, type Plan, type ValidatedPlan } from "../../shared/schemas";
 
 export type ValidationResult = ({ ok: true } & ValidatedPlan) | { ok: false; errors: string[] };
 
-export function validatePlan(raw: unknown): ValidationResult {
+export function validatePlan(raw: unknown, olostepEnabled = false): ValidationResult {
   const parsed = PlanSchema.safeParse(raw);
   if (!parsed.success) {
     const errors = parsed.error.issues.map((i) => `${i.path.join(".") || "plan"}: ${i.message}`);
@@ -16,6 +17,9 @@ export function validatePlan(raw: unknown): ValidationResult {
   const plan = parsed.data;
 
   const fieldErrors = checkFields(plan);
+  if (!olostepEnabled && plan.agents.some((a) => a.operation)) {
+    fieldErrors.push("Olostep tools are unavailable. Use web_search or x_search instead.");
+  }
   if (fieldErrors.length) return { ok: false, errors: fieldErrors };
 
   const graph = checkGraph(plan);
@@ -49,6 +53,15 @@ function checkFields(plan: Plan): string[] {
     if (!a.task.trim() || a.task.length > L.maxTaskLength) errors.push(`${who} needs a task of 1-${L.maxTaskLength} characters.`);
     if (!a.expectedOutput.trim() || a.expectedOutput.length > L.maxExpectedOutputLength) {
       errors.push(`${who} needs an expectedOutput of 1-${L.maxExpectedOutputLength} characters.`);
+    }
+    if (a.operation) {
+      if (a.role !== "researcher" || a.tools.length) errors.push(`${who} must be a researcher with tools=[] for a direct operation.`);
+      if (a.operation.name !== "olostep_search" && a.dependsOn.length && (a.dependsOn.length !== 1 ||
+          agents.find((d) => d.id === a.dependsOn[0])?.operation?.name !== "olostep_search")) {
+        errors.push(`${who} can only take URLs from one Olostep Search dependency.`);
+      }
+      const problem = operationError(a.operation, a.dependsOn.length > 0);
+      if (problem) errors.push(`${who}: ${problem}`);
     }
     if (new Set(a.tools).size !== a.tools.length) errors.push(`${who} lists a tool more than once.`);
     if (new Set(a.dependsOn).size !== a.dependsOn.length) errors.push(`${who} lists a dependency more than once.`);

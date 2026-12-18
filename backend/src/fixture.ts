@@ -10,7 +10,7 @@
  * "retry" (or "fail") makes it send one agent back first.
  */
 import { readFileSync } from "node:fs";
-import type { SendBackNote, Source, ToolName } from "../../shared/schemas";
+import type { Plan, SendBackNote, Source, ToolName } from "../../shared/schemas";
 import { ProviderError, type ChatMessage, type Provider } from "./provider";
 
 const read = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
@@ -37,6 +37,32 @@ const WORK = JSON.parse(read("phone-comparison.work.json"));
 const SCRIPTS: Record<string, AgentScript> = WORK.agents;
 const CONDUCTOR: ConductorScript = WORK.conductor;
 
+// Four direct operations, then a Grok analyst and writer. All data stays local.
+const iphone = SCRIPTS.iphone_specs!.sources!;
+const galaxy = SCRIPTS.galaxy_specs!.sources!;
+const demo: Plan = {
+  name: "Olostep phone guide (fixture)", answerForm: "report",
+  agents: [
+    { id: "find_iphone", name: "iPhone lookup", role: "researcher", tools: [], dependsOn: [],
+      task: "Find the iPhone spec sheet.", expectedOutput: "Source links",
+      operation: { name: "olostep_search", query: "iPhone 17 Pro specifications", urls: [] } },
+    { id: "galaxy_specs", name: "Galaxy specs", role: "researcher", tools: [], dependsOn: [],
+      task: "Explore Galaxy specifications.", expectedOutput: "Galaxy pages",
+      operation: { name: "olostep_crawl", query: "", urls: [galaxy[0]!.url] } },
+    { id: "check_pages", name: "Phone reviews", role: "researcher", tools: [], dependsOn: [],
+      task: "Read both phone reviews.", expectedOutput: "Two review excerpts",
+      operation: { name: "olostep_batch", query: "", urls: [iphone[1]!.url, galaxy[1]!.url] } },
+    { id: "iphone_specs", name: "iPhone specs", role: "researcher", tools: [], dependsOn: ["find_iphone"],
+      task: "Read the first spec sheet.", expectedOutput: "iPhone page",
+      operation: { name: "olostep_scrape", query: "", urls: [] } },
+    { id: "spec_analyst", name: "Spec analyst", role: "analyst", tools: ["x_search"],
+      dependsOn: ["iphone_specs", "galaxy_specs", "check_pages"],
+      task: "Compare both phones and check owner feedback on X.", expectedOutput: "Comparison and owner feedback" },
+    { id: "guide_writer", name: "Guide writer", role: "writer", tools: [], dependsOn: ["spec_analyst"],
+      task: "Write a phone buying guide from the comparison.", expectedOutput: "Markdown guide" },
+  ],
+};
+
 export interface FixtureOptions {
   /** Delay of a plan call in ms. */
   delayMs?: number;
@@ -47,11 +73,20 @@ export interface FixtureOptions {
 export function createFixtureProvider({ delayMs = 800, speed = 1 }: FixtureOptions = {}): Provider {
   return {
     mode: "fixture",
+    async olostep({ name, urls }, signal) {
+      await sleep((name === "olostep_crawl" ? 2800 : 1600) * speed, signal);
+      const pages = name === "olostep_search" ? iphone : name === "olostep_crawl" ? galaxy :
+        [...iphone, ...galaxy].filter((s) => urls.includes(s.url));
+      return { results: pages.map((s) => ({
+        ...s, text: name === "olostep_search" ? s.title! : SCRIPTS[iphone.includes(s) ? "iphone_specs" : "galaxy_specs"]!.output!,
+      })) };
+    },
 
     async draftPlan(messages, signal) {
       await sleep(delayMs, signal);
       const goal = goalOf(messages);
       if (/\bfail/i.test(goal)) return FAILURE_PLAN;
+      if (/\bolostep\b/i.test(goal)) return JSON.stringify(demo);
       return wantsDocument(goal) ? REPORT_PLAN : ANSWER_PLAN;
     },
 
@@ -59,25 +94,34 @@ export function createFixtureProvider({ delayMs = 800, speed = 1 }: FixtureOptio
       const base = SCRIPTS[agent.id] ?? genericScript(agent.name);
       const script = attempt > 1 && base.retry ? base.retry : base;
       const total = script.ms * speed;
-
+      const ownerFeedback = agent.id === "spec_analyst" && agent.tools.includes("x_search") ? SCRIPTS.owner_sentiment : undefined;
+      const searches = ownerFeedback?.searches ?? script.searches;
+      const recheck = ownerFeedback && attempt > 1
+        ? "The two battery tests use different brightness settings. Treat the runtime gap as approximate (synthetic data)."
+        : undefined;
+      const output = [script.output, ownerFeedback?.output, recheck].filter(Boolean).join("\n\n");
       // Searches during the first 40% of the time, then the text streams in chunks.
-      for (const search of script.searches) {
-        await sleep((total * 0.4) / Math.max(1, script.searches.length), signal);
-        emit.searched(search.tool, search.query, search.sources);
+      for (const [index, search] of searches.entries()) {
+        const callId = String(index);
+        emit.toolStarted?.(search.tool, search.query, callId);
+        await sleep((total * 0.4) / Math.max(1, searches.length), signal);
+        emit.searched(search.tool, search.query, search.sources, { callId, issue: script.fail });
       }
       if (script.fail) {
         await sleep(total * 0.2, signal);
         throw new ProviderError(script.fail);
       }
-      await stream(script.output ?? "", total * 0.6, signal, emit.delta);
-      return { output: script.output ?? "", sources: script.sources ?? [] };
+      await stream(output, total * 0.6, signal, emit.delta);
+      return { output, sources: ownerFeedback?.sources ?? script.sources ?? [] };
     },
 
     async close({ goal, plan, canSendBack, canDeliver }, signal, emit) {
       const total = CONDUCTOR.ms * speed;
       if (canSendBack) {
         const key = /\bfail/i.test(goal) ? "fail" : /\bretry\b/i.test(goal) ? "retry" : null;
-        const notes = key ? CONDUCTOR.sendBack[key].filter((n) => plan.agents.some((a) => a.id === n.agentId)) : [];
+        const notes = key === "retry" && plan.agents.some((a) => a.operation)
+          ? [{ agentId: "spec_analyst", note: "Compare the battery test conditions across both reviews and cite them." }]
+          : key ? CONDUCTOR.sendBack[key].filter((n) => plan.agents.some((a) => a.id === n.agentId)) : [];
         if (notes.length) {
           await sleep(total * 0.5, signal);
           return { kind: "send_back", notes };

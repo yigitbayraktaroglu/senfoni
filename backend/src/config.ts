@@ -3,6 +3,7 @@ export type ProviderMode = "grok" | "fixture";
 export interface Config {
   mode: ProviderMode;
   port: number;
+  olostepApiKey?: string;
   xaiApiKey: string | undefined;
   grokModel: string | undefined;
 }
@@ -14,6 +15,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const config: Config = {
     mode: rawMode,
+    olostepApiKey: rawMode === "grok" ? env.OLOSTEP_API_KEY?.trim() || undefined : undefined,
     port: Number(env.API_PORT ?? 8787),
     xaiApiKey: env.XAI_API_KEY?.trim() || undefined,
     grokModel: env.GROK_MODEL?.trim() || undefined,

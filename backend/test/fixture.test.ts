@@ -17,6 +17,25 @@ const attempts = (run: Awaited<ReturnType<typeof runGoal>>) =>
   Object.fromEntries(Object.values(run.state.agents).map((a) => [a.id, `${a.status}/${a.attempt}`]));
 
 describe("fixture provider", () => {
+  it("shows all four Olostep operations without external requests", async () => {
+    const run = await runGoal("Olostep guide");
+    expect(run.state.status).toBe("succeeded");
+    const calls = run.events.filter((e) => e.type === "agent.searched");
+    expect(calls.map((e) => e.tool).sort()).toEqual([
+      "olostep_batch", "olostep_crawl", "olostep_scrape", "olostep_search", "x_search",
+    ]);
+  });
+
+  it("revises only analysis and writing when the original Olostep evidence is sufficient", async () => {
+    const run = await runGoal("Olostep guide retry");
+    expect(run.state.status).toBe("succeeded");
+    expect(run.state.toolCounts.olostep).toBe(4);
+    expect(run.state.agents.spec_analyst!.attempt).toBe(2);
+    expect(run.state.agents.guide_writer!.attempt).toBe(2);
+    expect(run.state.agents.iphone_specs!.attempt).toBe(1);
+    expect(run.state.agents.iphone_specs!.searches[0]!.query).toBe(run.state.agents.find_iphone!.sources[0]!.url);
+  });
+
   it("runs the report plan and the conductor delivers the writer's guide", async () => {
     const run = await runGoal("Compare two phones and write a buying guide");
     expect(run.state).toMatchObject({ status: "succeeded", answerFrom: "writer", conductor: { phase: "delivered", round: 1 } });

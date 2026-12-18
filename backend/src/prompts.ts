@@ -21,6 +21,7 @@ const CONDUCTOR_RESULTS = template("conductor-results.md");
 
 interface Fragments {
   toolCatalog: string[];
+  olostepCatalog: string[];
   roleHints: Record<Role, string>;
   workerTools: { withTools: string; noTools: string };
   workerLength: { writer: string; intermediate: string };
@@ -49,12 +50,12 @@ export function today(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
-export function plannerSystemPrompt(now = new Date()): string {
+export function plannerSystemPrompt(now = new Date(), olostepEnabled = false): string {
   return render(PLANNER_SYSTEM, {
     today: today(now),
     minAgents: PLAN_LIMITS.minAgents,
     maxAgents: PLAN_LIMITS.maxAgents,
-    tools: FRAGMENTS.toolCatalog.map((t) => `- ${t}`).join("\n"),
+    tools: FRAGMENTS.toolCatalog.concat(olostepEnabled ? FRAGMENTS.olostepCatalog : []).map((t) => `- ${t}`).join("\n"),
   });
 }
 
@@ -119,9 +120,9 @@ const RETRY_PREVIOUS_CHARS = 6_000;
  * the plan it made. Planning and the run are separate requests, so the run rebuilds it
  * from the goal and the plan it was given; closing turns are appended to it.
  */
-export function conductorConversation(goal: string, plan: Plan, now = new Date()): ChatMessage[] {
+export function conductorConversation(goal: string, plan: Plan, now = new Date(), olostepEnabled = false): ChatMessage[] {
   return [
-    { role: "system", content: plannerSystemPrompt(now) },
+    { role: "system", content: plannerSystemPrompt(now, olostepEnabled) },
     { role: "user", content: plannerUserMessage(goal) },
     { role: "assistant", content: JSON.stringify(plan) },
   ];

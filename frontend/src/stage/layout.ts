@@ -5,10 +5,10 @@
  * nearest arc, each deeper row further back. The camera (the audience) looks over the conductor.
  */
 
-export const FRONT_RADIUS = 3.4;
-export const ROW_GAP = 2.8;
+export const FRONT_RADIUS = 4.6;
+export const ROW_GAP = 3.4;
 /** Smallest distance along the arc between two neighbouring seats. */
-export const MIN_SEAT_GAP = 3.2;
+export const MIN_SEAT_GAP = 4.8;
 /** Widest arc a row may use, in radians (150°). */
 export const MAX_SPAN = (150 * Math.PI) / 180;
 

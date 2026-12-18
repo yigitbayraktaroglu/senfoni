@@ -46,7 +46,7 @@ export function createApp({ provider, store = new RunStore(), scheduler = {}, mo
 
   const findRun = (c: Context): Run | undefined => store.get(c.req.param("id") ?? "");
 
-  app.get("/api/health", (c) => c.json({ ok: true, mode: provider.mode }));
+  app.get("/api/health", (c) => c.json({ ok: true, mode: provider.mode, ...(provider.mode === "grok" && { olostep: provider.olostep !== undefined }) }));
 
   app.post("/api/plan", async (c) => {
     const body = await c.req.json().catch(() => null);
@@ -64,7 +64,7 @@ export function createApp({ provider, store = new RunStore(), scheduler = {}, mo
     const body = RunRequestSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return fail(c, "BAD_REQUEST", body.error.issues[0]?.path[0] === "goal" ? body.error.issues[0].message : "Send { goal, plan }.");
     // Never trust a plan from the client: validate it again.
-    const checked = validatePlan(body.data.plan);
+    const checked = validatePlan(body.data.plan, provider.olostep !== undefined);
     if (!checked.ok) return fail(c, "PLAN_INVALID", `The plan is invalid: ${checked.errors.slice(0, 3).join(" ")}`);
 
     let run: Run;

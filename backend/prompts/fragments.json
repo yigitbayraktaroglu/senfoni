@@ -3,6 +3,14 @@
     "web_search: searches the web for current facts, prices, specs and reviews.",
     "x_search: searches posts on X for recent opinions and discussion."
   ],
+  "olostepCatalog": [
+    "Use operation=null for Grok agents. Only Grok agents can use tools (web_search or x_search).",
+    "Each Olostep operation is a separate researcher in the same team limit. Set tools=[] and operation={name,query,urls}. The backend runs it directly without an LLM. Give it a descriptive name. A downstream Grok agent analyzes the raw evidence.",
+    "olostep_search: put the actual search terms in operation.query, even when the task describes the search. Always set operation.urls=[] and dependsOn=[]. For research requiring upstream inputs, use a Grok researcher with operation=null and web_search instead.",
+    "olostep_scrape: read one public URL. olostep_crawl: explore up to three pages on one site starting at one public URL. olostep_batch: read two or three distinct public URLs.",
+    "For reads, set query to an empty string. Supply known URLs in urls with no dependencies, or set urls=[] and depend on one olostep_search to use its first results. Never invent URLs. Do not send secrets.",
+    "Prefer a direct operation for explicit URL reading or requested Olostep work. A revision repeats the same operation. Assign interpretation and new research to Grok."
+  ],
   "roleHints": {
     "researcher": "Gather concrete, current facts and figures. Prefer primary and reputable sources.",
     "analyst": "Compare and derive conclusions from your inputs. Use tables where they help.",

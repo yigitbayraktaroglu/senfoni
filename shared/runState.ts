@@ -3,12 +3,16 @@
  * their state with applyEvent, so a snapshot and a live stream can never disagree.
  * Pure and immutable: every call returns a new object, which suits React state.
  */
+import { isOlostepTool, OLOSTEP_LIMIT } from "./schemas";
 import type { ProviderMode, RunEvent, SendBackNote, Source, ToolName } from "./schemas";
 
 export type RunStatus = "pending" | "running" | "succeeded" | "failed";
 export type AgentStatus = "waiting" | "running" | "succeeded" | "failed" | "skipped";
 
 export interface SearchRecord {
+  duration?: number;
+  issue?: string;
+  rejected?: boolean;
   tool: ToolName;
   query: string;
   sources: Source[];
@@ -20,6 +24,7 @@ export interface AgentState {
   status: AgentStatus;
   startedAt?: number;
   endedAt?: number;
+  activeTools: { callId: string; tool: ToolName; query: string; at: number }[];
   searches: SearchRecord[];
   /** Streamed text so far; the full output once the agent succeeded. */
   text: string;
@@ -51,6 +56,7 @@ export interface RunState {
   endedAt?: number;
   /** seq of the last applied event; -1 before any. */
   lastSeq: number;
+  toolCounts: { grok: number; olostep: number; limit: number };
   agentIds: string[];
   agents: Record<string, AgentState>;
   conductor: ConductorState;
@@ -64,11 +70,12 @@ export interface RunState {
 
 export function initialRunState(runId: string, agentIds: string[]): RunState {
   const agents: Record<string, AgentState> = {};
-  for (const id of agentIds) agents[id] = { id, status: "waiting", searches: [], text: "", sources: [], attempt: 0 };
+  for (const id of agentIds) agents[id] = { id, status: "waiting", activeTools: [], searches: [], text: "", sources: [], attempt: 0 };
   return {
     runId,
     status: "pending",
     lastSeq: -1,
+    toolCounts: { grok: 0, olostep: 0, limit: OLOSTEP_LIMIT },
     agentIds,
     agents,
     conductor: { phase: "waiting", round: 0, notes: [] },
@@ -86,9 +93,17 @@ export function applyEvent(state: RunState, event: RunEvent): RunState {
     return { ...next, agents: { ...next.agents, [id]: { ...current, ...change(current) } } };
   };
 
+  // Count dispatches across attempts. Native searches may only provide a completion.
+  if ((event.type === "agent.toolStarted" || event.type === "agent.searched") && state.agents[event.agentId]) {
+    const started = state.agents[event.agentId]!.activeTools.some((t) => t.callId === event.callId);
+    if (!started && (event.type === "agent.toolStarted" || !event.rejected)) {
+      const key = isOlostepTool(event.tool) ? "olostep" : "grok";
+      next.toolCounts = { ...state.toolCounts, [key]: state.toolCounts[key] + 1 };
+    }
+  }
   switch (event.type) {
     case "run.started":
-      return { ...next, status: "running", mode: event.mode, startedAt: event.at };
+      return { ...next, status: "running", toolCounts: { ...next.toolCounts, limit: event.olostepLimit ?? OLOSTEP_LIMIT }, mode: event.mode, startedAt: event.at };
     case "agent.started":
       return agent(event.agentId, () => ({ status: "running", startedAt: event.at, attempt: event.attempt }));
     case "agent.reset":
@@ -96,6 +111,7 @@ export function applyEvent(state: RunState, event: RunEvent): RunState {
         status: "waiting",
         startedAt: undefined,
         endedAt: undefined,
+        activeTools: [],
         searches: [],
         text: "",
         sources: [],
@@ -104,16 +120,34 @@ export function applyEvent(state: RunState, event: RunEvent): RunState {
         blockedBy: undefined,
         note: event.note,
       }));
-    case "agent.searched":
+    case "agent.toolStarted":
       return agent(event.agentId, (a) => ({
-        searches: [...a.searches, { tool: event.tool, query: event.query, sources: event.sources, at: event.at }],
+        activeTools: [...a.activeTools, { callId: event.callId, tool: event.tool, query: event.query, at: event.at }],
       }));
+    case "agent.searched":
+      return agent(event.agentId, (a) => {
+        const start = a.activeTools.find((t) => t.callId === event.callId);
+        return {
+          activeTools: a.activeTools.filter((t) => t !== start),
+          searches: [...a.searches, {
+            tool: event.tool, query: event.query, sources: event.sources, at: event.at,
+            duration: start ? Math.max(0, event.at - start.at) : undefined,
+            issue: event.issue, rejected: event.rejected,
+          }],
+        };
+      });
     case "agent.delta":
       return agent(event.agentId, (a) => ({ text: a.text + event.text }));
     case "agent.succeeded":
-      return agent(event.agentId, () => ({ status: "succeeded", endedAt: event.at, text: event.output, sources: event.sources }));
+      return agent(event.agentId, () => ({ status: "succeeded", activeTools: [], endedAt: event.at, text: event.output, sources: event.sources }));
     case "agent.failed":
-      return agent(event.agentId, () => ({ status: "failed", endedAt: event.at, error: event.error }));
+      return agent(event.agentId, (a) => ({
+        status: "failed", activeTools: [], endedAt: event.at, error: event.error,
+        searches: [...a.searches, ...a.activeTools.map((call) => ({
+          tool: call.tool, query: call.query, sources: [], at: event.at,
+          duration: Math.max(0, event.at - call.at), issue: event.error.message,
+        }))],
+      }));
     case "agent.skipped":
       return agent(event.agentId, () => ({ status: "skipped", endedAt: event.at, skipReason: event.reason, blockedBy: event.blockedBy }));
     case "conductor.closing":

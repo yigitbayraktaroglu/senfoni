@@ -1,14 +1,20 @@
 /**
  * Plan and run event schemas shared by backend and frontend.
  *
- * The plan schema is also sent to Grok as the planner's strict JSON schema, so it only
- * describes shape and types. Limits such as ID format, agent count and graph rules are
- * checked by the backend validator, which returns readable errors for the model to fix.
+ * The Grok provider adds the agent count bounds and available tools to the planner schema.
+ * The backend independently checks all limits and graph rules, including client submissions.
  */
 import { z } from "zod";
 
 export const ROLES = ["researcher", "analyst", "critic", "writer"] as const;
-export const TOOLS = ["web_search", "x_search"] as const;
+export const OLOSTEP_LIMIT = 6;
+export const GROK_TOOLS = ["web_search", "x_search"] as const;
+export const OLOSTEP_TOOLS = ["olostep_search", "olostep_scrape", "olostep_crawl", "olostep_batch"] as const;
+export const TOOLS = [...GROK_TOOLS, ...OLOSTEP_TOOLS] as const;
+export type OlostepTool = (typeof OLOSTEP_TOOLS)[number];
+export function isOlostepTool(name: string): name is OlostepTool {
+  return OLOSTEP_TOOLS.some((tool) => tool === name);
+}
 /** answer: the conductor answers the user itself. report: a writer agent writes a document the conductor delivers. */
 export const ANSWER_FORMS = ["answer", "report"] as const;
 
@@ -26,6 +32,13 @@ export const PLAN_LIMITS = {
 export const RoleSchema = z.enum(ROLES);
 export const ToolSchema = z.enum(TOOLS);
 
+export const OperationSchema = z.strictObject({
+  name: z.enum(OLOSTEP_TOOLS),
+  query: z.string().describe("Search query for olostep_search, empty otherwise"),
+  urls: z.array(z.string()).describe("Public URLs, empty for search or when reading a search dependency"),
+});
+export type Operation = z.infer<typeof OperationSchema>;
+
 export const AgentSchema = z.object({
   id: z.string().describe("Unique lowercase snake_case id, at most 32 characters, e.g. apple_research"),
   name: z.string().describe("Short display name, 2-4 words, e.g. Apple researcher"),
@@ -34,7 +47,8 @@ export const AgentSchema = z.object({
   ),
   task: z.string().describe("Self-contained instruction for this agent, 1-2 sentences"),
   expectedOutput: z.string().describe("What this agent returns, one short phrase"),
-  tools: z.array(ToolSchema).describe("Only the tools this agent needs; empty if it only works from its inputs"),
+  tools: z.array(z.enum(GROK_TOOLS)).describe("Grok server tools only. Empty for direct operations."),
+  operation: OperationSchema.nullable().optional(),
   dependsOn: z.array(z.string()).describe("Ids of agents whose outputs this agent needs; empty if it can start at once"),
 });
 
@@ -72,7 +86,7 @@ export type PlanRequest = z.infer<typeof PlanRequestSchema>;
 
 export interface PlanResponse extends ValidatedPlan {
   mode: ProviderMode;
-  /** Planner attempts used: 1, or 2 after a correction. */
+  /** Planner attempts used: 1–3, including the initial draft. */
   attempts: number;
 }
 
@@ -109,14 +123,25 @@ export type SendBackNote = z.infer<typeof SendBackNoteSchema>;
 const eventBase = { runId: z.string(), seq: z.number().int().nonnegative(), at: z.number() };
 
 export const RunEventSchema = z.discriminatedUnion("type", [
-  z.object({ ...eventBase, type: z.literal("run.started"), mode: z.enum(["grok", "fixture"]), agentIds: z.array(z.string()) }),
+  z.object({ ...eventBase, type: z.literal("run.started"), mode: z.enum(["grok", "fixture"]), olostepLimit: z.number().optional(), agentIds: z.array(z.string()) }),
   /** attempt is 1, or 2+ when the conductor sent the agent back or its inputs changed. */
   z.object({ ...eventBase, type: z.literal("agent.started"), agentId: z.string(), attempt: z.number().int().positive() }),
   /** The agent will run again; its earlier result is cleared. note is set when the conductor named it. */
   z.object({ ...eventBase, type: z.literal("agent.reset"), agentId: z.string(), note: z.string().optional() }),
   z.object({
     ...eventBase,
+    type: z.literal("agent.toolStarted"),
+    agentId: z.string(),
+    callId: z.string(),
+    tool: ToolSchema,
+    query: z.string(),
+  }),
+  z.object({
+    ...eventBase,
     type: z.literal("agent.searched"),
+    callId: z.string().optional(),
+    issue: z.string().optional(),
+    rejected: z.boolean().optional(),
     agentId: z.string(),
     tool: ToolSchema,
     query: z.string(),

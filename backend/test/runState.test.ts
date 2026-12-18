@@ -41,6 +41,20 @@ describe("run state", () => {
     expect(s.agents.b!.status).toBe("waiting");
   });
 
+  it("times calls and preserves usage through retries without counting replays or rejected requests", () => {
+    const call = { agentId: "a", tool: "olostep_search", query: "test", callId: "one" };
+    const start = ev({ ...call, type: "agent.toolStarted", at: 100 });
+    const end = ev({ ...call, type: "agent.searched", sources: [], at: 900 });
+    expect(fold([start]).agents.a!.activeTools).toHaveLength(1);
+    const first = fold([start, start, end, end]);
+    expect(first.agents.a!.activeTools).toEqual([]);
+    expect(first.agents.a!.searches[0]!.duration).toBe(800);
+    const state = fold([start, end, ev({ type: "agent.reset", agentId: "a" }),
+      ev({ ...call, type: "agent.searched", sources: [], rejected: true }),
+      ev({ type: "agent.searched", agentId: "a", tool: "web_search", query: "test", sources: [] })]);
+    expect(state.toolCounts).toMatchObject({ grok: 1, olostep: 1 });
+  });
+
   it("shows streamed text before success", () => {
     seq = 0;
     const s = fold([ev({ type: "agent.started", agentId: "a", attempt: 1 }), ev({ type: "agent.delta", agentId: "a", text: "Par" }), ev({ type: "agent.delta", agentId: "a", text: "tial" })]);

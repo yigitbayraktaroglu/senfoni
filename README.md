@@ -28,7 +28,7 @@ Open [localhost:5173](http://localhost:5173) and check for the **fixture** badge
 3. Select **Conductor** during review. Look for its note about the battery test, then watch which agents get a second attempt.
 4. Open **Download report** to inspect the Markdown, collected sources and authorship. The fixture labels its data as synthetic.
 
-For a presentation, open **How it works**. Use **←** and **→** to advance through seven steps. **Grok request & response** shows abbreviated synthetic JSON for each step. The walkthrough is independent of the current run.
+For a presentation, open **How it works**. Use **←** and **→** to advance through seven steps. **Grok API** shows shortened request and response examples for each step. **Olostep API** has four examples you can browse separately. The walkthrough is independent of the current run.
 
 ## What happens when one source is weak?
 
@@ -58,11 +58,14 @@ The [fixture provider](backend/src/fixture.ts) scripts this decision so anyone c
 | `Which phone has better battery life?` | The conductor streams a direct answer. There is no writer. |
 | `Write a phone buying guide.` | Three researchers, one analyst and one writer finish without a revision. |
 | `Write a phone buying guide. Retry.` | The conductor requests better evidence after a successful first pass. |
+| `Olostep guide` | Four separate Olostep tasks feed a Grok analyst and writer. Search supplies the first link to Scrape. All calls are simulated. Add `retry` to repeat just the analyst and writer. |
 | `Write a phone buying guide. Fail.` | The X search fails, the writer is skipped, and the conductor recovers the blocked branch. |
 
 Fixture mode selects from [fixed phone scenarios](backend/fixtures/) using keywords. Use live mode for arbitrary goals.
 
 ## Reading the orchestra
+
+Amber tags identify Grok tools and blue tags identify Olostep tools. Select an agent to see **Tool activity**. A glow indicates an active operation. The header counts Grok Web and X calls and shows Olostep operations against the run allowance. Both counts include retries. The source list and Markdown export identify tools when their results match a source URL.
 
 | What you see or hear | What the system is doing |
 | --- | --- |
@@ -81,6 +84,19 @@ Copy [the environment template](backend/.env.example) to `backend/.env` if you d
 
 The [backend provider](backend/src/grok.ts) uses the OpenAI JavaScript SDK to call **xAI’s Responses API** at `https://api.x.ai/v1`. The conductor requests structured plans and assigns `web_search`, `x_search`, both or neither to each worker. The API key stays on the server.
 
+### Optional Olostep tools
+
+Set `OLOSTEP_API_KEY` in `backend/.env` alongside your Grok settings and restart the API. Reload the browser and check for the **live** badge and **Olostep 0/6** counter. A missing key shows **Olostep off**. The conductor plans each Olostep operation as its own seat. The scheduler calls Olostep directly with the planned query or URLs, without a Grok worker call. Grok still plans the team, interprets the evidence and reviews the result. Check **Tool activity** for execution results and skipped requests.
+
+| Tool | When to use it |
+| --- | --- |
+| `olostep_search` | Find up to five source links with snippets. |
+| `olostep_scrape` | Read a primary source as Markdown. |
+| `olostep_crawl` | Discover up to three pages on one site. |
+| `olostep_batch` | Read two or three known URLs together. |
+
+Try *Compare the installation instructions at https://vite.dev/guide/ and https://vitest.dev/guide/ using Olostep Batch. Cite both pages.* Inspect the proposed tools before pressing **Perform**. Selected queries and URLs go to Olostep, and excerpts go back to Grok. Both services may charge for use. See [limits and data flow](docs/architecture.md#direct-olostep-tasks).
+
 ## Verify the implementation
 
 ```bash
@@ -96,6 +112,7 @@ The Vitest suite runs without credentials. For a browser-free demonstration, [ru
 | Can a cyclic or malformed plan run? | [Plan validation](backend/src/validate.ts) | [Graph rules](backend/test/validate.test.ts) |
 | Who controls concurrency and retries? | [Scheduler](backend/src/scheduler.ts) | [Parallelism, timeouts and revisions](backend/test/scheduler.test.ts) |
 | How does the conductor retain context? | [Conversation builder](backend/src/prompts.ts) | [Conversation history](backend/test/scheduler.test.ts) |
+| Which tasks bypass Grok workers? | [Olostep client](backend/src/olostep.ts) and [Grok provider](backend/src/grok.ts) | [Mock HTTP and SDK tests](backend/test/olostep.test.ts) |
 | How are searches and citations extracted? | [Grok stream collector](backend/src/grokStream.ts) | [Stream events](backend/test/grokWorker.test.ts) |
 | Can the browser resume after a disconnect? | [Event store](backend/src/store.ts) and [shared reducer](shared/runState.ts) | [SSE replay and recovery](backend/test/runs.test.ts) |
 

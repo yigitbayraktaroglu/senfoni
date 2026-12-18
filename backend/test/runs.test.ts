@@ -75,6 +75,19 @@ describe("run API", () => {
     expect(readFileSync(new URL(`${runId}/report.md`, runsDir), "utf8")).toBe(md);
   });
 
+  it("counts dispatched tools and labels each matching source in the exported guide", async () => {
+    const app = makeApp();
+    const id = await startRun(app, "Olostep guide");
+    const events = await readEvents(await app.request(`/api/runs/${id}/events`));
+    expect(events.filter((e) => e.event === "agent.toolStarted")).toHaveLength(5);
+    const { state } = await json(await app.request(`/api/runs/${id}`));
+    expect(state.toolCounts).toEqual({ olostep: 4, grok: 1, limit: 6 });
+    const report = await (await app.request(`/api/runs/${id}/report`)).text();
+    for (const label of ["Grok X", "Olostep Batch", "Olostep Crawl", "Olostep Scrape", "Olostep Search"]) {
+      expect(report).toContain(label);
+    }
+  });
+
   it("replays only events after Last-Event-ID", async () => {
     const app = makeApp();
     const runId = await startRun(app);

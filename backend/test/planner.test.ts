@@ -53,17 +53,48 @@ describe("generatePlan", () => {
     expect(correction.at(-1)!.content).toMatch(/That plan is invalid:\n- The dependencies form a cycle/);
   });
 
+  it("rejects an eight-agent draft and accepts a smaller corrected team", async () => {
+    const draft = JSON.parse(validPlan);
+    const agents = Array.from({ length: 8 }, (_, i) => ({ ...draft.agents[0], id: "worker_" + i }));
+    const { provider, calls } = scripted(JSON.stringify({ name: "Large", answerForm: "answer", agents }), validPlan);
+    const result = await generatePlan(provider, "Compare phones");
+    expect(calls[1]!.at(-1)!.content).toContain("The plan has 8 agents; it needs 1 to 6.");
+    expect(result.plan.agents).toHaveLength(2);
+  });
+
   it("treats non-JSON output as invalid and retries", async () => {
     const { provider } = scripted("not json", validPlan);
     expect((await generatePlan(provider, "goal")).attempts).toBe(2);
   });
 
-  it("gives up with PLAN_INVALID after two invalid drafts", async () => {
-    const { provider, calls } = scripted(cyclicPlan, cyclicPlan);
+  it("sends both invalid drafts and their specific errors back before accepting draft three", async () => {
+    const agent = JSON.parse(validPlan).agents[0];
+    const draft = (query: string, urls: string[]) => JSON.stringify({
+      name: "Pricing", answerForm: "answer", agents: [{ ...agent, id: "pricing_research", tools: [],
+        operation: { name: "olostep_search", query, urls } }],
+    });
+    const first = draft("", []);
+    const second = draft("pricing", ["https://example.com"]);
+    const { provider, calls } = scripted(first, second, draft("pricing", []));
+    provider.olostep = async () => { throw new Error("Planning must not execute a search"); };
+    const plan = await generatePlan(provider, "Compare pricing");
+    expect(plan.attempts).toBe(3);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.slice(2)).toEqual([
+      { role: "assistant", content: first },
+      { role: "user", content: expect.stringContaining("operation.query") },
+      { role: "assistant", content: second },
+      { role: "user", content: expect.stringContaining("operation.urls=[]") },
+    ]);
+  });
+
+  it("gives up with PLAN_INVALID after three invalid drafts", async () => {
+    const { provider, calls } = scripted("invalid", cyclicPlan, cyclicPlan, validPlan);
     const err = await planError(generatePlan(provider, "goal"));
     expect(err.code).toBe("PLAN_INVALID");
     expect(err.message).toMatch(/cycle/);
-    expect(calls).toHaveLength(2);
+    expect(err.message).toContain("3 attempts");
+    expect(calls).toHaveLength(3);
   });
 
   it("maps provider failures to PROVIDER_ERROR", async () => {

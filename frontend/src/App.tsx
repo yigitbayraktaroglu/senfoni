@@ -4,6 +4,7 @@ import { isTerminal, type RunState } from "../../shared/runState";
 import { ApiRequestError, generatePlan, getHealth, startRun } from "./api";
 import { ConductorPanel, DetailPanel } from "./DetailPanel";
 import { CONDUCTOR_ID, ListView } from "./ListView";
+import { ProviderCounts } from "./ToolActivity";
 import { Walkthrough } from "./Walkthrough";
 import { useSound } from "./sound";
 import { useRunStream } from "./runReducer";
@@ -24,7 +25,7 @@ export function App() {
   const [starting, setStarting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [healthMode, setHealthMode] = useState<string | null>(null);
+  const [health, setHealth] = useState<Awaited<ReturnType<typeof getHealth>> | null>(null);
   const [view, setView] = useState<View>(initialView);
   const [stageError, setStageError] = useState<string | null>(() => (hasWebGL() ? null : "This browser cannot draw the stage (no WebGL)."));
   const goalRef = useRef(goal);
@@ -40,7 +41,7 @@ export function App() {
 
   useEffect(() => {
     getHealth()
-      .then((health) => setHealthMode(health.mode))
+      .then(setHealth)
       .catch((err: unknown) => setError(messageOf(err)));
   }, []);
 
@@ -92,7 +93,7 @@ export function App() {
   const pinnedValid = pinnedId === CONDUCTOR_ID || (pinnedId !== null && plan?.plan.agents.some((agent) => agent.id === pinnedId));
   const selectedId = pinnedValid ? pinnedId : followedId;
   const selected = plan?.plan.agents.find((agent) => agent.id === selectedId) ?? null;
-  const badge = run?.mode ?? healthMode;
+  const badge = run?.mode ?? health?.mode ?? null;
   const barError = error ?? connectionError;
   const shownView: View = view === "stage" && stageError === null ? "stage" : "list";
 
@@ -167,6 +168,7 @@ export function App() {
               {badgeLabel(badge)}
             </p>
           </div>
+          <ProviderCounts run={run} enabled={badge === "fixture" || Boolean(health?.olostep)} />
           {run && plan ? <Progress run={run} total={plan.order.length} /> : null}
           {run?.status === "failed" && run.error ? <p className="bar-error">{run.error.message}</p> : null}
           {barError ? <p className="bar-error">{barError}</p> : null}

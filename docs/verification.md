@@ -64,13 +64,17 @@ JS
 
 The expected counts come from the [plan](../backend/fixtures/phone-comparison.plan.json) and [conductor script](../backend/fixtures/phone-comparison.work.json). The test checks orchestration and the delivery contract. It does not measure live model quality or validate the phone specifications.
 
+## Verify Olostep without credentials
+
+Run `npm test -- backend/test/olostep.test.ts backend/test/fixture.test.ts`. A mock HTTP test asserts the exact request order after planning. Olostep Search and Scrape run directly, followed by Grok analysis and conductor review. It checks that the analyst receives the retrieved text and URL. They cover invalid arguments, budgets and partial results. The fixture scenario exercises the event path independently. Neither check contacts Olostep or xAI.
+
 ## HTTP contract
 
 The [Hono routes](../backend/src/app.ts) use JSON except for the event stream and Markdown download. See [shared schemas](../shared/schemas.ts) for field types.
 
 | Method | Path | Input and result |
 | --- | --- | --- |
-| GET | `/api/health` | Returns `{ ok, mode }`. This reads the configured provider, without contacting xAI. |
+| GET | `/api/health` | Returns `{ ok, mode }` plus a boolean `olostep` in Grok mode. This reads the configured provider, without contacting xAI. |
 | POST | `/api/plan` | Send `{ goal }`. Returns `{ plan, order, depths, mode, attempts }`. |
 | POST | `/api/runs` | Send `{ goal, plan }` using the nested plan from the previous response. Returns HTTP 201 and `{ runId }`. |
 | GET | `/api/runs/:id` | Returns `{ runId, plan, state }`. Inspect `state.agents`, `state.conductor.notes` and `state.answerFrom`. |
@@ -96,6 +100,7 @@ Errors use `{ "error": { "code": "...", "message": "..." } }`. A successful run 
 | --- | --- | --- |
 | `PROVIDER_MODE` | `fixture` | Set to `grok` for real model calls. |
 | `XAI_API_KEY` | Unset | Required by the live backend. |
+| `OLOSTEP_API_KEY` | Unset | Optional, enables Olostep tools in Grok mode. |
 | `GROK_MODEL` | Unset | Choose a model available to your xAI account that supports the operations used by the provider. |
 | `API_PORT` | `8787` | For a custom port, set it in the shell for both Vite and the API, e.g. `API_PORT=8788 npm run dev`. |
 

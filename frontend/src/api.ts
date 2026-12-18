@@ -44,7 +44,7 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function getHealth(): Promise<{ ok: boolean; mode: ProviderMode }> {
+export function getHealth(): Promise<{ ok: boolean; mode: ProviderMode; olostep?: boolean }> {
   return send("/api/health");
 }
 

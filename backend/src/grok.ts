@@ -1,19 +1,50 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { PlanSchema, SendBackNoteSchema } from "../../shared/schemas";
+import { AgentSchema, OperationSchema, PLAN_LIMITS, PlanSchema, SendBackNoteSchema } from "../../shared/schemas";
 import type { Config } from "./config";
+import { createOlostepExecutor, MAX_PAGES, MAX_QUERY_LENGTH } from "./olostep";
 import { StreamCollector } from "./grokStream";
 import { workerSystemPrompt, workerUserMessage } from "./prompts";
 import { ProviderError, type CloseRequest, type CloseResult, type Provider } from "./provider";
 
-const { $schema: _ignored, ...PLAN_JSON_SCHEMA } = z.toJSONSchema(PlanSchema) as Record<string, unknown>;
+const nativeAgent = AgentSchema.omit({ operation: true });
+// Constrain whole nodes so a search cannot inherit a read's URLs or dependencies.
+const empty = z.array(z.string()).max(0);
+const direct = AgentSchema.extend({ role: z.literal("researcher"), tools: empty, dependsOn: empty });
+const read = OperationSchema.extend({ query: z.literal("") });
+const mixedAgent = z.union([
+  nativeAgent.extend({ operation: z.null() }),
+  direct.extend({
+    operation: OperationSchema.extend({
+      name: z.literal("olostep_search"),
+      query: z.string().min(1).max(MAX_QUERY_LENGTH).regex(/\S/),
+      urls: empty,
+    }),
+  }),
+  direct.extend({
+    operation: read.extend({ name: z.enum(["olostep_scrape", "olostep_crawl"]), urls: z.array(z.string()).length(1) }),
+  }),
+  direct.extend({
+    operation: read.extend({ name: z.literal("olostep_batch"), urls: z.array(z.string()).min(2).max(MAX_PAGES) }),
+  }),
+  direct.extend({
+    dependsOn: z.array(z.string()).length(1),
+    operation: read.extend({ name: z.enum(["olostep_scrape", "olostep_crawl", "olostep_batch"]), urls: empty }),
+  }),
+]);
 
 export function createGrokProvider(config: Config): Provider {
   const client = new OpenAI({ apiKey: config.xaiApiKey, baseURL: "https://api.x.ai/v1", maxRetries: 1 });
   const model = config.grokModel!;
+  const key = config.olostepApiKey;
+  const plannerSchema = PlanSchema.extend({
+    agents: z.array(key ? mixedAgent : nativeAgent).min(PLAN_LIMITS.minAgents).max(PLAN_LIMITS.maxAgents),
+  });
+  const { $schema, ...PLAN_JSON_SCHEMA } = z.toJSONSchema(plannerSchema) as Record<string, unknown>;
 
   return {
     mode: "grok",
+    olostep: key ? createOlostepExecutor(key) : undefined,
     async draftPlan(messages, signal) {
       try {
         const res = await client.responses.create(
@@ -33,28 +64,25 @@ export function createGrokProvider(config: Config): Provider {
       }
     },
     async work(req, signal, emit) {
+      if (req.agent.operation) throw new ProviderError("Direct operations cannot run as Grok workers.");
       const collector = new StreamCollector(emit);
+      const tools = req.agent.tools.map((type) => ({ type }));
       try {
-        const stream = await client.responses.create(
-          {
-            model,
-            input: [
-              { role: "system", content: workerSystemPrompt(req) },
-              { role: "user", content: workerUserMessage(req) },
-            ],
-            // Only the agent's own tools; no tools field at all when it has none.
-            // The SDK types do not know x_search, so the tool objects are cast.
-            ...(req.agent.tools.length ? { tools: req.agent.tools.map((type) => ({ type })) as any } : {}),
-            max_output_tokens: req.isWriter ? 2500 : 1200,
-            stream: true,
-          },
-          { signal },
-        );
         const t0 = performance.now();
+        const stream = await client.responses.create({
+          model,
+          input: [
+            { role: "system", content: workerSystemPrompt(req) },
+            { role: "user", content: workerUserMessage(req) },
+          ],
+          // The OpenAI SDK types do not include xAI's x_search.
+          ...(tools.length ? { tools: tools as OpenAI.Responses.Tool[] } : {}),
+          max_output_tokens: req.isWriter ? 2500 : 1200,
+          stream: true,
+        }, { signal });
         for await (const event of stream) collector.handle(event);
-        const result = collector.result();
         logUsage(`agent ${req.agent.id}`, t0, collector);
-        return result;
+        return collector.result();
       } catch (err) {
         if (signal.aborted || err instanceof ProviderError) throw err;
         throw toProviderError(err);
@@ -163,7 +191,7 @@ function logUsage(label: string, t0: number, collector: StreamCollector): void {
   const { costUsd, searches } = collector.usage ?? {};
   console.log(
     `[${label}] ${((performance.now() - t0) / 1000).toFixed(1)} s, ` +
-      `${costUsd === undefined ? "cost n/a" : `$${costUsd.toFixed(3)}`}, ${searches ?? "?"} searches`,
+      `${costUsd === undefined ? "cost n/a" : `$${costUsd.toFixed(3)}`}, ${searches ?? "?"} Grok searches`,
   );
 }
 

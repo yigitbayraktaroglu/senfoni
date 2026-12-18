@@ -78,6 +78,25 @@ const types = (run: Run, filter?: (e: RunEvent) => boolean) =>
   run.events.filter(filter ?? (() => true)).map((e) => ("agentId" in e ? `${e.type}:${e.agentId}` : e.type));
 
 describe("executeRun", () => {
+  it("shares the Olostep allowance across parallel workers and revisions, then resets it for a new run", async () => {
+    const fake = fakeProvider({}, [{ kind: "send_back", notes: [{ agentId: "a", note: "Check again" }] }]);
+    let used = 0;
+    fake.provider.olostep = async () => {
+      used++;
+      return { results: [{ url: "https://example.com", text: "Sample" }] };
+    };
+    const search = (id: string): Agent => ({
+      ...agent(id), operation: { name: "olostep_search", query: id, urls: [] },
+    });
+    const run = await runPlan(plan([search("a"), search("b")]), fake.provider, { maxOlostepCalls: 2 });
+    expect(used).toBe(2);
+    expect(run.state.agents.a!.error?.message).toContain("budget");
+    expect(run.state.toolCounts.olostep).toBe(2);
+    expect(fake.requests).toHaveLength(0);
+    await runPlan(plan([search("a")]), fake.provider, { maxOlostepCalls: 2 });
+    expect(used).toBe(3);
+  });
+
   it("runs independent agents in parallel and joins them", async () => {
     const fake = fakeProvider({ a: { ms: 30 }, b: { ms: 30 } });
     const run = await runPlan(plan([agent("a"), agent("b"), agent("w", ["a", "b"])]), fake.provider);

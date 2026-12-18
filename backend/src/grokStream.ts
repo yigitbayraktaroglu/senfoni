@@ -4,7 +4,7 @@
  * - web_search: query and sources arrive in response.output_item.done (web_search_call).
  * - x_search: a custom_tool_call named x_*, with the query as JSON in item.input.
  * - citations: response.output_text.annotation.added with type url_citation.
- * - function calls (the conductor's tools): response.output_item.done with a function_call item.
+ * - function calls (conductor tools): response.output_item.done with a function_call item.
  */
 import type { Source } from "../../shared/schemas";
 import { ProviderError, type WorkEmit, type WorkResult } from "./provider";
@@ -13,8 +13,8 @@ export class StreamCollector {
   private readonly text: string[] = [];
   private readonly cited = new Map<string, Source>();
   private readonly searched = new Map<string, Source>();
-  /** Function calls the model made, in order. Only the conductor is offered any. */
-  readonly calls: Array<{ name: string; arguments: string }> = [];
+  /** Conductor calls in order, deduplicated across output events. */
+  readonly calls: Array<{ name: string; arguments: string; callId?: string }> = [];
   /** Usage from response.completed, for cost logging. */
   usage?: { costUsd?: number; searches?: number };
 
@@ -23,6 +23,16 @@ export class StreamCollector {
   /** Handles one stream event. Throws ProviderError when Grok reports a failure. */
   handle(event: any): void {
     switch (event?.type) {
+      case "response.output_item.added": {
+        const item = event.item;
+        if (!item?.id) return;
+        if (item.type === "web_search_call" && item.action?.type === "search") {
+          this.emit.toolStarted?.("web_search", item.action.query || "Searching the web…", item.id);
+        } else if (item.type === "custom_tool_call" && item.name?.startsWith("x_")) {
+          this.emit.toolStarted?.("x_search", xQuery(item.input) || "Searching X…", item.id);
+        }
+        return;
+      }
       case "response.output_text.delta":
         if (event.delta) {
           this.text.push(event.delta);
@@ -45,17 +55,23 @@ export class StreamCollector {
           for (const s of sources) addSource(this.searched, s.url, s.title);
           // Some web_search_call items carry no query (not a search, e.g. opening a page): no note on stage.
           const query = String(item.action?.query ?? "").trim();
-          if (query) this.emit.searched("web_search", query, sources);
+          if (query || (item.id && item.action?.type === "search")) this.emit.searched("web_search", query || "Web search", sources, { callId: item.id });
         } else if (item?.type === "function_call") {
-          this.calls.push({ name: String(item.name ?? ""), arguments: String(item.arguments ?? "") });
+          this.calls.push({ callId: item.call_id, name: String(item.name ?? ""), arguments: String(item.arguments ?? "") });
         } else if (item?.type === "custom_tool_call" && String(item.name ?? "").startsWith("x_")) {
           const query = xQuery(item.input).trim();
-          if (query) this.emit.searched("x_search", query, []);
+          if (query || item.id) this.emit.searched("x_search", query || "X search", [], { callId: item.id });
         }
         return;
       }
 
       case "response.completed": {
+        // Some streams only include function calls in the completed response.
+        for (const item of event.response?.output ?? []) {
+          if (item?.type === "function_call" && item.call_id && !this.calls.some((c) => c.callId === item.call_id)) {
+            this.handle({ type: "response.output_item.done", item });
+          }
+        }
         const u = event.response?.usage;
         const ticks = u?.cost_in_usd_ticks; // 1 USD = 1e10 ticks
         const tools = u?.server_side_tool_usage_details;
@@ -78,12 +94,15 @@ export class StreamCollector {
     return this.text.join("").trim();
   }
 
+  sources(): Source[] {
+    return [...(this.cited.size ? this.cited : this.searched).values()];
+  }
+
   /** The answer and its sources: cited links first, otherwise what the searches returned. */
   result(): WorkResult {
     const output = this.text.join("").trim();
     if (!output) throw new ProviderError("Grok returned an empty answer.");
-    const sources = this.cited.size ? this.cited : this.searched;
-    return { output, sources: [...sources.values()] };
+    return { output, sources: this.sources() };
   }
 }
 

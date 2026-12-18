@@ -1,6 +1,6 @@
 /**
  * Goal → validated plan. One provider call, and if the draft is not valid JSON or breaks
- * a plan rule, one correction attempt with the errors. Both attempts share one deadline.
+ * a plan rule, up to two corrections with validation feedback. All attempts share one deadline.
  */
 import type { ErrorCode, PlanResponse } from "../../shared/schemas";
 import { plannerCorrectionMessage, plannerSystemPrompt, plannerUserMessage } from "./prompts";
@@ -8,7 +8,7 @@ import { ProviderError, type ChatMessage, type Provider } from "./provider";
 import { validatePlan } from "./validate";
 
 export const PLANNER_TIMEOUT_MS = 45_000;
-const MAX_ATTEMPTS = 2;
+const MAX_ATTEMPTS = 3;
 
 export class PlanError extends Error {
   override name = "PlanError";
@@ -27,7 +27,7 @@ export async function generatePlan(
 ): Promise<PlanResponse> {
   const signal = AbortSignal.timeout(timeoutMs);
   const messages: ChatMessage[] = [
-    { role: "system", content: plannerSystemPrompt() },
+    { role: "system", content: plannerSystemPrompt(new Date(), provider.olostep !== undefined) },
     { role: "user", content: plannerUserMessage(goal) },
   ];
   let lastErrors: string[] = [];
@@ -42,18 +42,19 @@ export async function generatePlan(
       throw err;
     }
 
-    const result = validatePlan(parseJson(draft));
+    const result = validatePlan(parseJson(draft), provider.olostep !== undefined);
     if (result.ok) {
       const { ok: _ok, ...validated } = result;
       return { ...validated, mode: provider.mode, attempts: attempt };
     }
 
     lastErrors = result.errors;
-    console.warn(`Plan attempt ${attempt} invalid: ${lastErrors.join(" | ")}`);
+    console.warn(`Plan attempt ${attempt}/${MAX_ATTEMPTS} invalid: ${lastErrors.join(" | ")}`);
+    if (attempt === MAX_ATTEMPTS) break;
     messages.push({ role: "assistant", content: draft }, { role: "user", content: plannerCorrectionMessage(lastErrors) });
   }
 
-  throw new PlanError("PLAN_INVALID", `The planner could not produce a valid plan: ${lastErrors.slice(0, 3).join(" ")}`);
+  throw new PlanError("PLAN_INVALID", `No valid plan after ${MAX_ATTEMPTS} attempts. ${lastErrors.join(" ")}`);
 }
 
 function parseJson(text: string): unknown {

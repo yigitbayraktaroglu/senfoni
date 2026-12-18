@@ -1,3 +1,5 @@
+import { agentTools } from "../../shared/tools";
+import { SourceList, ToolActivity, ToolTags } from "./ToolActivity";
 import { MarkdownText } from "./MarkdownText";
 import { useEffect, useRef } from "react";
 import type { Agent, Plan } from "../../shared/schemas";
@@ -14,15 +16,13 @@ export function DetailPanel({ plan, agent, state }: DetailPanelProps) {
   if (!plan || !agent) {
     return (
       <aside className="panel">
-        <p className="empty">Select an agent to see its task, searches and live output.</p>
+        <p className="empty">Select an agent to see its task, tool calls and live output.</p>
       </aside>
     );
   }
 
   const names = new Map(plan.agents.map((item) => [item.id, item.name]));
   const dependents = plan.agents.filter((item) => item.dependsOn.includes(agent.id));
-  const searches = state?.searches ?? [];
-  const sources = state?.sources ?? [];
   const status = state?.status ?? "waiting";
   const duration = formatDuration(state?.startedAt, state?.endedAt);
 
@@ -35,9 +35,15 @@ export function DetailPanel({ plan, agent, state }: DetailPanelProps) {
           {statusLabel(status)}
           {duration ? ` in ${duration}` : null}
           {state && state.attempt > 1 ? `, attempt ${state.attempt}` : null}
-          <span className="panel-role">{agent.role}</span>
+          <span className="panel-role">{agent.operation ? "Olostep · Direct" : "Grok · " + agent.role}</span>
         </p>
         <p className="panel-task">{agent.task}</p>
+        {agent.operation && (
+          <p className="direct-input">
+            {agent.operation.query || agent.operation.urls.join(" · ") ||
+              `Use ${agent.operation.name === "olostep_batch" ? "up to three links" : "the first link"} from ${names.get(agent.dependsOn[0]!)}`}
+          </p>
+        )}
       </header>
 
       {state?.note ? (
@@ -56,43 +62,13 @@ export function DetailPanel({ plan, agent, state }: DetailPanelProps) {
         </p>
       ) : null}
 
+      <ToolActivity agent={state} />
       <section>
         <h3>Output</h3>
         <Output key={agent.id} text={state?.text ?? ""} streaming={status === "running"} waiting={status === "waiting"} />
       </section>
 
-      <section>
-        <h3>Searches{searches.length ? ` (${searches.length})` : ""}</h3>
-        {searches.length === 0 ? (
-          <p className="quiet">{agent.tools.length ? "No searches yet." : "This agent has no search tools."}</p>
-        ) : (
-          <ul className="search-list">
-            {searches.map((search, index) => (
-              <li key={`${search.at}-${index}`}>
-                <span className="search-tool">{toolLabel(search.tool)}</span>
-                <span>{search.query}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section>
-        <h3>Sources{sources.length ? ` (${sources.length})` : ""}</h3>
-        {sources.length === 0 ? (
-          <p className="quiet">No sources yet.</p>
-        ) : (
-          <ul className="source-list">
-            {sources.map((source) => (
-              <li key={source.url}>
-                <a href={source.url} target="_blank" rel="noreferrer">
-                  {source.title || hostOf(source.url)}
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {state && <SourceList agents={[state]} />}
 
       <section>
         <h3>In the plan</h3>
@@ -100,7 +76,7 @@ export function DetailPanel({ plan, agent, state }: DetailPanelProps) {
           <dt>Delivers</dt>
           <dd>{agent.expectedOutput}</dd>
           <dt>Tools</dt>
-          <dd>{agent.tools.length ? agent.tools.map(toolLabel).join(", ") : "None"}</dd>
+          <dd>{agentTools(agent).length ? <ToolTags tools={agentTools(agent)} state={state ?? undefined} /> : "None"}</dd>
           <dt>Needs</dt>
           <dd>{agent.dependsOn.length ? agent.dependsOn.map((id) => names.get(id) ?? id).join(", ") : "Nothing"}</dd>
           <dt>Feeds</dt>
@@ -158,6 +134,7 @@ export function ConductorPanel({ plan, run }: { plan: Plan; run: RunState | null
         )}
       </section>
 
+      {run?.status === "succeeded" && <SourceList agents={Object.values(run.agents)} />}
       <section>
         <h3>Sent back{conductor?.notes.length ? ` (${conductor.notes.length})` : ""}</h3>
         {conductor?.notes.length ? (
@@ -214,20 +191,6 @@ function Output({
       <MarkdownText text={text} />
     </div>
   );
-}
-
-function toolLabel(tool: string): string {
-  if (tool === "web_search") return "Web";
-  if (tool === "x_search") return "X";
-  return tool;
-}
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
 }
 
 function skipText(state: AgentState, names: Map<string, string>): string {

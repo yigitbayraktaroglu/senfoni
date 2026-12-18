@@ -11,6 +11,8 @@ export interface ChatMessage {
  */
 export interface Provider {
   mode: ProviderMode;
+  /** A direct executor, independent of model work. Omit when unavailable. */
+  olostep?: import("./olostep").OlostepExecutor;
   /** Returns the model's raw JSON text for a plan. Validation happens in the planner. */
   draftPlan(messages: ChatMessage[], signal: AbortSignal): Promise<string>;
   /** Runs one agent. Reports searches and streamed text through emit as they happen. */
@@ -66,7 +68,8 @@ export type CloseResult =
   | { kind: "send_back"; notes: SendBackNote[] };
 
 export interface WorkEmit {
-  searched(tool: ToolName, query: string, sources: Source[]): void;
+  toolStarted?(tool: ToolName, query: string, callId: string): void;
+  searched(tool: ToolName, query: string, sources: Source[], meta?: { callId?: string; issue?: string; rejected?: boolean }): void;
   delta(text: string): void;
 }
 

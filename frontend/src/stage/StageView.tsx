@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
+import { agentTools } from "../../../shared/tools";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { AdditiveBlending, type AmbientLight, QuadraticBezierCurve3, type Sprite, Vector3 } from "three";
 import { QuadraticBezierLine } from "@react-three/drei";
 import type { PlanResponse } from "../../../shared/schemas";
 import type { RunState } from "../../../shared/runState";
+import { ToolTags } from "../ToolActivity";
 import { CONDUCTOR_ID, cardMeta, conductorLabel, statusLabel } from "../ListView";
 import { BATON_TIP, Conductor } from "./Conductor";
 import { stageLayout, type StageLayout } from "./layout";
@@ -23,12 +25,12 @@ interface StageViewProps {
   onSelect: (id: string) => void;
 }
 
-/** Label elements by selection id; the projector inside the canvas moves them every frame. */
+/** Label elements by selection id; the projector updates them on resize. */
 type LabelRefs = Map<string, HTMLElement>;
 
 /** Beside the podium, so the label covers neither the front row nor the stage edge. */
 const CONDUCTOR_ANCHOR: [number, number, number] = [0.85, 0.6, 0];
-const SEAT_LABEL_Y = 2.45;
+const SEAT_LABEL_Y = 1.25;
 
 export default function StageView({ plan, run, selectedId, onSelect }: StageViewProps) {
   const layout = useMemo(() => stageLayout(plan?.order ?? [], plan?.depths ?? {}), [plan]);
@@ -84,8 +86,9 @@ export default function StageView({ plan, run, selectedId, onSelect }: StageView
               onClick={() => onSelect(id)}
             >
               <span className="seat-name">{agent.name}</span>
+              <ToolTags tools={agentTools(agent)} state={state} compact />
               <span className="seat-status">
-                {state ? statusLabel(state.status) : agent.role}
+                {state ? statusLabel(state.status) : agent.operation ? "Direct" : agent.role}
                 {meta ? <span className="seat-meta"> · {meta}</span> : null}
               </span>
             </button>
@@ -170,24 +173,83 @@ function Scene({ plan, run, selectedId, onSelect, layout }: StageViewProps & { l
   );
 }
 
-/** Places each label above its anchor, centred, in canvas pixels. */
+interface Box { x: number; y: number; w: number; h: number }
+
+function overlaps(a: Box, b: Box) {
+  return a.x < b.x + b.w + 10 && a.x + a.w + 10 > b.x && a.y < b.y + b.h + 10 && a.y + a.h + 10 > b.y;
+}
+
+/** Keep labels close to their musicians while leaving space for neighbouring seats and labels. */
 function LabelProjector({ anchors, labels }: { anchors: Map<string, Vector3>; labels: React.RefObject<LabelRefs> }) {
-  const scratch = useMemo(() => new Vector3(), []);
-  useFrame(({ camera, size }) => {
-    for (const [id, element] of labels.current) {
-      const anchor = anchors.get(id);
-      if (!anchor) {
-        element.style.visibility = "hidden";
-        continue;
+  const camera = useThree(state => state.camera);
+  const size = useThree(state => state.size);
+  useEffect(() => {
+    const place = () => {
+      const occupied: Box[] = [{ x: size.width - 156, y: 0, w: 156, h: 54 }];
+      const points = [];
+      for (const [id, anchor] of anchors) {
+        const element = labels.current.get(id);
+        if (!element) continue;
+        const point = anchor.clone().project(camera);
+        const x = (point.x + 1) * size.width / 2;
+        const y = (1 - point.y) * size.height / 2;
+        if (id === CONDUCTOR_ID) occupied.push({ x: x - 85, y: y - 42, w: 68, h: 84 });
+        else occupied.push({ x: x - 22, y: y - 25, w: 44, h: 54 });
+        points.push({ element, x, y, w: element.offsetWidth, h: element.offsetHeight, id });
       }
-      const beside = id === CONDUCTOR_ID;
-      scratch.copy(anchor).project(camera);
-      const x = ((scratch.x + 1) / 2) * size.width;
-      const y = ((1 - scratch.y) / 2) * size.height;
-      element.style.visibility = scratch.z < 1 ? "visible" : "hidden";
-      element.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) ${beside ? "translate(0.75rem, -50%)" : "translate(-50%, -100%)"}`;
-    }
-  });
+      // Place the back row first so a card cannot jump above the next row.
+      points.sort((a, b) => a.y - b.y);
+      for (const { element, x, y, w, h, id } of points) {
+        const clamp = (left: number) => Math.max(8, Math.min(left, size.width - w - 8));
+        const side = id === CONDUCTOR_ID ? 12 : 36;
+        const candidates = [
+          { x: clamp(x - w / 2), y: y - h - 40, w, h },
+          { x: clamp(x + side), y: y - h / 2, w, h },
+          { x: clamp(x - w - side), y: y - h / 2, w, h },
+          { x: clamp(x - w / 2), y: y + 44, w, h },
+        ];
+        if (id === CONDUCTOR_ID) candidates.shift();
+        else if (Math.abs(x - size.width / 2) > 1) {
+          // Prefer the open space outside the arc for the left and right sections.
+          const outward = x < size.width / 2 ? 2 : 1;
+          candidates.unshift(...candidates.splice(outward, 1));
+        }
+        const fits = (box: Box) => box.y >= 8 && box.y + h <= size.height - 8 && !occupied.some(other => overlaps(box, other));
+        let best = candidates.find(fits);
+        if (!best) {
+          // Closest free placements touch an obstacle edge or align with the anchor.
+          const xs = [clamp(x - w / 2), ...occupied.flatMap(r => [clamp(r.x - w - 10), clamp(r.x + r.w + 10)])];
+          const ys = [y - h / 2, 8, size.height - h - 8, ...occupied.flatMap(r => [r.y - h - 10, r.y + r.h + 10])];
+          let distance = Infinity;
+          for (const top of ys) {
+            for (const left of xs) {
+              const d = (left + w / 2 - x) ** 2 + (top + h / 2 - y) ** 2;
+              const box = { x: left, y: top, w, h };
+              if (d < distance && fits(box)) {
+                best = box;
+                distance = d;
+              }
+            }
+          }
+        }
+        const box = best ?? candidates[0]!;
+        occupied.push(box);
+        // Draw from the nearest card edge, stopping just short of the musician.
+        const startX = Math.max(6, Math.min(w - 6, x - box.x));
+        const startY = Math.max(6, Math.min(h - 6, y - box.y));
+        const dx = x - box.x - startX;
+        const dy = y - box.y - startY;
+        element.style.setProperty("--line-length", `${Math.max(0, Math.hypot(dx, dy) - 18)}px`);
+        element.style.setProperty("--line-position", `translate(${startX}px, ${startY}px) rotate(${Math.atan2(dy, dx)}rad)`);
+        element.style.visibility = "visible";
+        element.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+      }
+    };
+    const observer = new ResizeObserver(place);
+    for (const element of labels.current.values()) observer.observe(element);
+    place();
+    return () => observer.disconnect();
+  }, [anchors, labels, camera, size]);
   return null;
 }
 
@@ -198,7 +260,7 @@ function CameraRig({ layout }: { layout: StageLayout }) {
   const height = useThree((three) => three.size.height);
   const { extent, halfWidth } = layout;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const aspect = width / Math.max(1, height);
     const halfV = (38 / 2) * (Math.PI / 180);
     const halfH = Math.atan(Math.tan(halfV) * aspect);

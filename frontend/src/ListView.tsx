@@ -1,3 +1,5 @@
+import { agentTools } from "../../shared/tools";
+import { ToolTags } from "./ToolActivity";
 import type { PlanResponse } from "../../shared/schemas";
 import type { AgentState, AgentStatus, ConductorPhase, RunState } from "../../shared/runState";
 
@@ -89,7 +91,8 @@ export function ListView({ plan, run, selectedId, onSelect }: ListViewProps) {
                     <span className="card-name">{agent.name}</span>
                     {agent.role === "writer" ? <span className="final-mark">Report</span> : null}
                   </span>
-                  <span className="card-role">{agent.role}</span>
+                  <span className="card-role">{agent.operation ? "Direct operation" : "Grok · " + agent.role}</span>
+                  <ToolTags tools={agentTools(agent)} state={state} />
                   <span className="card-status">
                     <span className="status-dot" aria-hidden="true" />
                     {statusLabel(status)}
@@ -127,8 +130,8 @@ export function cardMeta(state: AgentState): string {
   const parts: string[] = [];
   if (state.attempt > 1) parts.push(`Attempt ${state.attempt}`);
   if (state.status === "running") {
-    const n = state.searches.length;
-    if (n) parts.push(`${n} ${n === 1 ? "search" : "searches"}`);
+    const n = state.activeTools.length + state.searches.filter((s) => !s.rejected).length;
+    if (n) parts.push(`${n} ${n === 1 ? "call" : "calls"}`);
   } else {
     const duration = formatDuration(state.startedAt, state.endedAt);
     if (duration) parts.push(duration);

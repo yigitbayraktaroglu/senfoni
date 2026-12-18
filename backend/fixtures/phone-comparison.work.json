@@ -103,7 +103,7 @@
         {
           "tool": "x_search",
           "query": "\"iPhone 17 Pro\" OR \"S26 Ultra\" battery camera opinion",
-          "sources": []
+          "sources": [{ "url": "https://example.com/demo/x-sentiment" }]
         }
       ],
       "output": "**Owner sentiment on X** (synthetic demo data)\n\n- iPhone 17 Pro: praised for video quality and smooth software; complaints about heat while gaming.\n- Galaxy S26 Ultra: praised for battery life and zoom; complaints about weight and price.\n\nSource: [sample posts](https://example.com/demo/x-sentiment)",
@@ -130,7 +130,7 @@
           {
             "tool": "x_search",
             "query": "\"iPhone 17 Pro\" OR \"S26 Ultra\" owners battery camera",
-            "sources": []
+            "sources": [{ "url": "https://example.com/demo/x-sentiment" }]
           }
         ],
         "output": "**Owner sentiment on X, second attempt** (synthetic demo data)\n\n- iPhone 17 Pro: praised for video and smooth software; complaints about heat while gaming.\n- Galaxy S26 Ultra: praised for battery life and zoom; complaints about weight.\n\nSource: [sample posts](https://example.com/demo/x-sentiment)",

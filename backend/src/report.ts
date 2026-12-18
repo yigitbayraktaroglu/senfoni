@@ -4,7 +4,7 @@
  * backend/runs/<runId>/report.md (gitignored) and kept in memory.
  */
 import { mkdir, writeFile } from "node:fs/promises";
-import type { Source } from "../../shared/schemas";
+import { gatheredSources, toolLabels } from "../../shared/tools";
 import type { WorkResult } from "./provider";
 import type { RunResult } from "./scheduler";
 import type { Run } from "./store";
@@ -24,12 +24,13 @@ export function buildReport(
   if (run.mode === "fixture") parts.push("> **Fixture run.** Every figure and source below is synthetic demo data, not research.");
   parts.push(result.text.trim());
 
-  const sources = new Map<string, Source>();
-  for (const agent of plan.agents) {
-    for (const s of outputs.get(agent.id)?.sources ?? []) if (!sources.has(s.url)) sources.set(s.url, s);
-  }
-  if (sources.size) {
-    const lines = [...sources.values()].map((s) => (s.title ? `- [${s.title}](${s.url})` : `- <${s.url}>`));
+  const sources = gatheredSources(plan.agents.filter((a) => outputs.has(a.id)).map((a) => run.state.agents[a.id]!));
+  if (sources.length) {
+    const lines = sources.map(({ source: s, tools }) => {
+      const link = s.title ? `[${s.title}](${s.url})` : `<${s.url}>`;
+      const labels = [...tools].map((t) => toolLabels[t]).join(", ");
+      return labels ? `- ${link} · ${labels}` : `- ${link}`;
+    });
     parts.push(`## Sources gathered by the agents\n\n${lines.join("\n")}`);
   }
 

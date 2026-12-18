@@ -48,9 +48,39 @@ sequenceDiagram
 ## From a model proposal to an executable plan
 
 1. The [planner](../backend/src/planner.ts) requests structured JSON. The live provider derives its strict output schema from the shared [Zod plan schema](../shared/schemas.ts).
-2. The [validator](../backend/src/validate.ts) checks identifiers, roles, tools, dependency references and cycles. It computes a topological order and the longest dependency path to each agent. Invalid drafts get one correction attempt with validation errors.
+2. The [validator](../backend/src/validate.ts) checks identifiers, roles, tools, dependency references and cycles. It computes a topological order and the longest dependency path to each agent. After an invalid draft, the conductor receives the draft and validation errors in the same conversation. Planning stops at the first valid result or after three drafts.
 3. An **answer** plan has no writer. A **report** plan has one terminal writer reachable from every other agent. The API validates the submitted plan again when the client starts a run.
 4. The [scheduler](../backend/src/scheduler.ts) starts eligible workers as capacity opens. For example, an analyst waiting for two spec sheets can start while an unrelated researcher is still reading X posts. Stage rows show depth. They impose no synchronization barrier.
+
+## Direct Olostep tasks
+
+The [planner](../backend/src/grok.ts) can mix model workers and direct operations in one graph. The [scheduler](../backend/src/scheduler.ts) sends each task down exactly one execution path. A Grok worker may use native web and X tools. A direct researcher has `tools: []` and an `operation`. It uses no Grok worker tokens. Planning, subsequent analysis and review still use Grok.
+
+For example, the following two entries can appear in the `agents` array of an answer plan. The scheduler reads the first result URL from the Search node’s structured sources. It never parses model prose to choose the URL.
+
+```json
+[
+  {
+    "id": "find", "name": "Find docs", "role": "researcher",
+    "task": "Find the Vite guide.", "expectedOutput": "Source links",
+    "tools": [], "dependsOn": [],
+    "operation": { "name": "olostep_search", "query": "Vite official guide", "urls": [] }
+  },
+  {
+    "id": "read", "name": "Read guide", "role": "researcher",
+    "task": "Read the first result.", "expectedOutput": "Page Markdown",
+    "tools": [], "dependsOn": ["find"],
+    "operation": { "name": "olostep_scrape", "query": "", "urls": [] }
+  }
+]
+```
+
+For known pages, the conductor can put URLs directly in the operation and leave `dependsOn` empty. A dependent read accepts one Search parent. Batch takes up to three distinct links and requires at least two. The [validator](../backend/src/validate.ts) checks the plan before execution. The direct executor checks resolved URLs again before spending the run allowance. Failed or empty retrievals block dependents. Partial results carry a warning.
+
+- [Search](https://docs.olostep.com/features/search) returns snippets. [Scrape](https://docs.olostep.com/features/scrapes) returns up to 9,000 characters of Markdown to downstream tasks. Both have a 12-second local deadline.
+- [Crawl](https://docs.olostep.com/features/crawls) and [Batch](https://docs.olostep.com/features/batches) create asynchronous jobs. The [client](../backend/src/olostep.ts) polls every two seconds, then retrieves up to three pages and returns at most 3,000 characters per page. It keeps successful pages if another retrieval fails. The local deadline is 85 seconds. Remote jobs may outlive that deadline and consume credits.
+- The UI shows pending calls, results and errors under **Tool activity**. The reducer pairs `agent.toolStarted` and `agent.searched` by agent and call ID. When a native search only reports completion, it counts once with no inferred duration.
+- Each direct attempt uses one of six Olostep operations per run. A revision repeats the approved parameters and resolves any upstream links again. Polling and retrieval are part of the same job. These limits count operations, not provider credits.
 
 ## Review and recovery
 
@@ -79,8 +109,8 @@ The [store](../backend/src/store.ts) assigns each event a run ID, sequence numbe
 | Resource | Default | Enforced by |
 | --- | --- | --- |
 | Goal and team | Up to 1,000 characters and 1–6 agents | [Schemas](../shared/schemas.ts) and [validator](../backend/src/validate.ts) |
-| Planning | 45 seconds shared across up to two drafts | [Planner](../backend/src/planner.ts) |
-| Work | Three concurrent agents, 45 seconds per attempt, 240-second run timer for agent work | [Scheduler](../backend/src/scheduler.ts) |
+| Planning | 45 seconds shared across up to three drafts | [Planner](../backend/src/planner.ts) |
+| Work | Three concurrent agents, 45 seconds per attempt (120 with Crawl or Batch), 240-second run timer for agent work | [Scheduler](../backend/src/scheduler.ts) |
 | Review | 60 seconds per closing call, one revision round targeting up to two agents directly | [Scheduler](../backend/src/scheduler.ts) |
 | Output tokens per request | Plan 2,000, worker 1,200, writer 2,500, closing answer 1,500 or report 2,500 | [Live requests](../backend/src/grok.ts) |
 | Input text budgets | 24,000 characters for upstream outputs, 40,000 for results per review turn | [Prompt builder](../backend/src/prompts.ts) |

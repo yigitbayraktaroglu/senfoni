@@ -6,9 +6,11 @@
  * again, and the conductor closes again. Every step goes to the run's event log, and
  * every run ends with exactly one terminal event.
  */
+import { OLOSTEP_LIMIT } from "../../shared/schemas";
 import type { Agent, SendBackNote } from "../../shared/schemas";
+import { executeDirect, isJob } from "./olostep";
 import { closingMessage, conductorConversation, type ClosingAgentResult } from "./prompts";
-import { ProviderError, type ChatMessage, type CloseRequest, type CloseResult, type Provider, type WorkResult } from "./provider";
+import { ProviderError, type ChatMessage, type CloseRequest, type CloseResult, type Provider, type WorkEmit, type WorkResult } from "./provider";
 import type { Run } from "./store";
 
 /** What the user gets: the conductor's answer, or the writer's report it delivered. */
@@ -20,6 +22,8 @@ export interface RunResult {
 export interface SchedulerOptions {
   maxParallel?: number;
   agentTimeoutMs?: number;
+  jobAgentTimeoutMs?: number;
+  maxOlostepCalls?: number;
   /** Limit for the agents' work over all rounds. Each conductor turn has closeTimeoutMs. */
   runTimeoutMs?: number;
   closeTimeoutMs?: number;
@@ -32,6 +36,8 @@ export interface SchedulerOptions {
 
 export const SCHEDULER_DEFAULTS = {
   maxParallel: 3,
+  maxOlostepCalls: OLOSTEP_LIMIT,
+  jobAgentTimeoutMs: 120_000,
   agentTimeoutMs: 45_000,
   runTimeoutMs: 240_000,
   closeTimeoutMs: 60_000,
@@ -56,6 +62,12 @@ class RunFailure extends Error {
 export async function executeRun(run: Run, provider: Provider, options: SchedulerOptions): Promise<void> {
   const o = { ...SCHEDULER_DEFAULTS, ...options };
   const { plan } = run;
+  let remaining = o.maxOlostepCalls;
+  const reserveOlostepCall = () => {
+    if (remaining <= 0) return false;
+    remaining--;
+    return true;
+  };
   const byId = new Map(plan.agents.map((a) => [a.id, a]));
   const writer = plan.answerForm === "report" ? plan.agents.find((a) => a.role === "writer") : undefined;
   const outputs = new Map<string, WorkResult>();
@@ -63,7 +75,7 @@ export async function executeRun(run: Run, provider: Provider, options: Schedule
   const runAbort = new AbortController();
   let timedOut = false;
 
-  run.append({ type: "run.started", mode: run.mode, agentIds: plan.agents.map((a) => a.id) });
+  run.append({ type: "run.started", olostepLimit: o.maxOlostepCalls, mode: run.mode, agentIds: plan.agents.map((a) => a.id) });
   const runTimer = setTimeout(() => {
     timedOut = true;
     runAbort.abort(new Timeout("RUN_TIMEOUT", `The agents did not finish within ${o.runTimeoutMs / 1000} s.`));
@@ -72,7 +84,7 @@ export async function executeRun(run: Run, provider: Provider, options: Schedule
   try {
     await runAgents(new Set(plan.agents.map((a) => a.id)), new Map());
 
-    const conversation = conductorConversation(run.goal, plan);
+    const conversation = conductorConversation(run.goal, plan, new Date(), provider.olostep !== undefined);
     let ranAgain: Set<string> | null = null;
     for (let round = 1; ; round++) {
       const canSendBack = !timedOut && round <= o.maxSendBackRounds;
@@ -144,9 +156,11 @@ export async function executeRun(run: Run, provider: Provider, options: Schedule
         run.append({ type: "agent.started", agentId: agent.id, attempt });
 
         const abort = new AbortController();
+        const asyncJob = agent.operation && isJob(agent.operation.name);
+        const timeout = asyncJob ? options.agentTimeoutMs ?? o.jobAgentTimeoutMs : o.agentTimeoutMs;
         const timer = setTimeout(
-          () => abort.abort(new Timeout("AGENT_TIMEOUT", `No answer within ${o.agentTimeoutMs / 1000} s.`)),
-          o.agentTimeoutMs,
+          () => abort.abort(new Timeout("AGENT_TIMEOUT", `No answer within ${timeout / 1000} s.`)),
+          timeout,
         );
         const onRunAbort = () => abort.abort(runAbort.signal.reason);
         runAbort.signal.addEventListener("abort", onRunAbort, { once: true });
@@ -159,18 +173,20 @@ export async function executeRun(run: Run, provider: Provider, options: Schedule
         const aborted = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(abort.signal.reason), { once: true }),
         );
-        const work = provider.work(
-          { agent, inputs, isWriter: agent === writer, attempt, ...(retry ? { retry } : {}) },
-          abort.signal,
-          {
-            searched: (tool, query, sources) => {
-              if (!done) run.append({ type: "agent.searched", agentId: agent.id, tool, query, sources });
-            },
-            delta: (text) => {
-              if (!done) run.delta(agent.id, text);
-            },
+        const emit: WorkEmit = {
+          toolStarted: (tool, query, callId) => {
+            if (!done) run.append({ type: "agent.toolStarted", agentId: agent.id, tool, query, callId });
           },
-        );
+          searched: (tool, query, sources, meta) => {
+            if (!done) run.append({ type: "agent.searched", agentId: agent.id, tool, query, sources, ...meta });
+          },
+          delta: (text) => {
+            if (!done) run.delta(agent.id, text);
+          },
+        };
+        const work = agent.operation
+          ? executeDirect(agent.operation, inputs, provider.olostep, reserveOlostepCall, abort.signal, emit)
+          : provider.work({ agent, inputs, isWriter: agent === writer, attempt, ...(retry ? { retry } : {}) }, abort.signal, emit);
         work.catch(() => {}); // a late rejection after the race is already handled
         Promise.race([work, aborted])
           .then((result) => {
