@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Blocks commits that contain secrets, env files or local run data.
+# Enable once per clone:  git config core.hooksPath .githooks
+set -u
+
+fail=0
+report() { echo "pre-commit: $1" >&2; fail=1; }
+
+files=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$files" ] && exit 0
+
+while IFS= read -r f; do
+  base=$(basename "$f")
+
+  case "$base" in
+    .env.example|*.env.example) ;;
+    .env|.env.*|*.env) report "$f is an env file. Only .env.example may be committed." ;;
+    *.pem|*.key|*.p12|*.pfx) report "$f looks like a key or certificate file." ;;
+  esac
+
+  case "$f" in
+    private/*)
+      report "$f is in private/, which stays on this machine." ;;
+    runs/*|workspace/*|backend/runs/*|backend/workspace/*|recordings/*|local/*|scratch/*|tmp/*|logs/*|*.log)
+      report "$f is local run data or a log and must stay out of the repository." ;;
+  esac
+
+  # Scan the staged version of text files for secret patterns.
+  hits=$(git show ":$f" 2>/dev/null | grep -I -n -E \
+    -e 'xai-[A-Za-z0-9]{20,}' \
+    -e 'sk-(ant-)?[A-Za-z0-9_-]{20,}' \
+    -e 'gh[pousr]_[A-Za-z0-9]{30,}' \
+    -e 'github_pat_[A-Za-z0-9_]{30,}' \
+    -e 'AKIA[0-9A-Z]{16}' \
+    -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+    -e '(API_KEY|SECRET|TOKEN|PASSWORD)[A-Z_]*["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9_./+-]{16,}' \
+    | grep -v -i -E 'your-|example|placeholder|changeme|<[^>]+>|os\.environ|getenv|process\.env|settings\.' )
+  if [ -n "$hits" ]; then
+    report "$f may contain a secret:"
+    echo "$hits" | cut -c1-120 | sed 's/^/    /' >&2
+  fi
+done <<< "$files"
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: commit blocked. Remove the secret or unstage the file (git restore --staged <file>)." >&2
+  exit 1
+fi
+exit 0

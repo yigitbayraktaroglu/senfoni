@@ -1,0 +1,61 @@
+# --- Secrets -------------------------------------------------------------
+# Never commit real keys. Only .env.example files with placeholders.
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials*.json
+
+# --- Private notes --------------------------------------------------------
+# Planning documents and personal notes that stay on this machine.
+private/
+
+# --- Local data, test input and run output ------------------------------
+# Reports, event logs and anything entered by hand while testing stay local.
+# Committed fixtures must be synthetic and live in backend/fixtures/.
+runs/
+workspace/
+backend/runs/
+backend/workspace/
+recordings/
+local/
+scratch/
+tmp/
+*.local.json
+*.local.md
+*.log
+logs/
+
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# --- Node -----------------------------------------------------------------
+node_modules/
+frontend/dist/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+
+# --- Editors, OS and local tool settings ---------------------------------
+.DS_Store
+.idea/
+.vscode/
+*.swp
+.claude/
