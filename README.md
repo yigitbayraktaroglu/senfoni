@@ -76,6 +76,8 @@ PROVIDER_MODE=fixture npm run dev
 3. The conductor stands on the podium (in the list, its card sits above the rows). It lights up while the conductor reviews, and its panel shows the answer as it streams and any agents it sent back. A sent-back agent shows its attempt number and the conductor's note.
 4. When the run finishes, **Download answer** or **Download report** gives the result as Markdown. It is also saved to `backend/runs/<runId>/report.md`.
 
+**Sound on/off** controls both views. Audio starts when you press **Perform**. Researchers play violin tones, analysts cello, critics horn and writers piano. Each search plays a short note. On stage, lights travel along the dependency lines as agents finish. When the run succeeds, the musicians bow and the conductor panel opens with the result. You can still select any agent to inspect its work.
+
 Editing the goal clears the plan. The goal is locked while a run is active, and only one run can be active at a time.
 
 ## API

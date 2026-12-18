@@ -142,7 +142,7 @@ export function ConductorPanel({ plan, run }: { plan: Plan; run: RunState | null
         </p>
       ) : null}
 
-      <section>
+      <section className={run?.status === "succeeded" ? "final-result" : undefined}>
         <h3>{run?.answerFrom === "writer" ? "Delivered report" : "Answer"}</h3>
         {run?.answerFrom === "writer" ? (
           <Output key="delivered" text={delivered} streaming={false} waiting={false} />

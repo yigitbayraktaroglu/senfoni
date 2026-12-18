@@ -572,3 +572,25 @@ button:disabled {
   pointer-events: auto;
   will-change: transform;
 }
+
+.sound-toggle {
+  margin-top: .55rem;
+  padding: .3rem .7rem;
+  font-size: .85rem;
+}
+
+.sound-toggle[aria-pressed="true"] span { color: var(--amber); }
+.final-result h3 { color: var(--green); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .final-result { animation: reveal-result .55s ease-out both; }
+  @keyframes reveal-result {
+    from { opacity: 0; transform: translateY(1.25rem); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .seat-label[data-status="planned"] { animation: seat-in .38s ease-out backwards; }
+  @keyframes seat-in { from { opacity: 0; } }
+}

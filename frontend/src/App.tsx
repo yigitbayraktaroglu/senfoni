@@ -4,6 +4,7 @@ import { isTerminal, type RunState } from "../../shared/runState";
 import { ApiRequestError, generatePlan, getHealth, startRun } from "./api";
 import { ConductorPanel, DetailPanel } from "./DetailPanel";
 import { CONDUCTOR_ID, ListView } from "./ListView";
+import { useSound } from "./sound";
 import { useRunStream } from "./runReducer";
 
 const StageView = lazy(() => import("./stage/StageView"));
@@ -28,7 +29,11 @@ export function App() {
   const goalRef = useRef(goal);
   goalRef.current = goal;
 
-  const { state: run, connectionError } = useRunStream(runId, plan?.order ?? []);
+  const sound = useSound();
+  const { state: run, connectionError } = useRunStream(runId, plan?.order ?? [], (event) => {
+    if (event.type === "run.succeeded") setPinnedId(null);
+    if (plan) sound.cue(event, plan.plan);
+  });
   const runActive = runId !== null && (run === null || !isTerminal(run.status));
   const busy = planning || starting || runActive;
   const goalMatches = plan !== null && goal === planGoal;
@@ -70,6 +75,7 @@ export function App() {
 
   async function onPerform() {
     if (!plan || planGoal === null || goal !== planGoal) return;
+    sound.start();
     setStarting(true);
     setError(null);
     try {
@@ -105,6 +111,16 @@ export function App() {
         <div className="brand">
           <p className="brand-name">Senfoni</p>
           <p className="brand-line">Your agents, conducted.</p>
+          <button
+            className="sound-toggle"
+            type="button"
+            aria-label="Sound"
+            aria-pressed={sound.enabled}
+            disabled={!sound.available}
+            onClick={() => sound.toggle(runActive || starting)}
+          >
+            <span aria-hidden="true">♫</span> Sound {sound.available ? (sound.enabled ? "on" : "off") : "unavailable"}
+          </button>
         </div>
         <form
           className="goal-form"

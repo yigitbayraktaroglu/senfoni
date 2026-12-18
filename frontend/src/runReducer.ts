@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { RunEventSchema, type RunEventType } from "../../shared/schemas";
+import { useEffect, useEffectEvent, useState } from "react";
+import { RunEventSchema, type RunEvent, type RunEventType } from "../../shared/schemas";
 import { applyEvent, initialRunState, type RunState } from "../../shared/runState";
 
 /** Every event type, from the schema, so a new event cannot be missed here. */
@@ -9,7 +9,8 @@ const EVENT_TYPES: RunEventType[] = RunEventSchema.options.map((option) => optio
  * Opens the run's event stream and folds it with the shared reducer.
  * The browser retries a dropped EventSource on its own and sends Last-Event-ID.
  */
-export function useRunStream(runId: string | null, agentIds: readonly string[]) {
+export function useRunStream(runId: string | null, agentIds: readonly string[], onCue: (event: RunEvent) => void) {
+  const cue = useEffectEvent(onCue);
   const [state, setState] = useState<RunState | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const idsKey = agentIds.join("\n");
@@ -27,6 +28,7 @@ export function useRunStream(runId: string | null, agentIds: readonly string[]) 
 
     const source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/events`);
     let terminal = false;
+    let lastSeq = -1;
 
     const onEvent = (ev: Event) => {
       if (!(ev instanceof MessageEvent) || typeof ev.data !== "string") return;
@@ -37,7 +39,9 @@ export function useRunStream(runId: string | null, agentIds: readonly string[]) 
         return;
       }
       const parsed = RunEventSchema.safeParse(json);
-      if (!parsed.success) return;
+      if (!parsed.success || parsed.data.runId !== runId || parsed.data.seq <= lastSeq) return;
+      lastSeq = parsed.data.seq;
+      cue(parsed.data);
       setState((current) => (current ? applyEvent(current, parsed.data) : current));
       if (parsed.data.type === "run.succeeded" || parsed.data.type === "run.failed") {
         // The server ends the stream here; without close() the browser reconnects every few seconds.

@@ -6,6 +6,7 @@ import type { Agent, Role } from "../../../shared/schemas";
 import type { AgentState } from "../../../shared/runState";
 import { AMBER, LOOKS, type SeatLook, damp, dampColor, getGlowTexture } from "./look";
 import type { Seat } from "./layout";
+import { bowAngle, entrance, SEAT_DELAY, useSuccessTime } from "./motion";
 import type { CueClock } from "./StageView";
 
 const HEAD_Y = 1.55;
@@ -23,10 +24,16 @@ interface MusicianProps {
   onSelect: (id: string) => void;
   batonTip: [number, number, number];
   cues: CueClock;
+  index: number;
+  finished: boolean;
+  reducedMotion: boolean;
 }
 
-export function Musician({ agent, seat, look, state, selected, onSelect, batonTip, cues }: MusicianProps) {
+export function Musician({ agent, seat, look, state, selected, onSelect, batonTip, cues, index, finished, reducedMotion }: MusicianProps) {
   const clock = useThree((three) => three.clock);
+  const ensemble = useRef<Group>(null);
+  const seatedAt = useMemo(() => clock.elapsedTime + index * SEAT_DELAY, [clock, index, seat]);
+  const finale = useSuccessTime(finished, clock);
   const figure = useRef<Group>(null);
   const bow = useRef<Group>(null);
   const bodyMat = useRef<MeshStandardMaterial>(null);
@@ -81,6 +88,8 @@ export function Musician({ agent, seat, look, state, selected, onSelect, batonTi
 
   useFrame((_, delta) => {
     const t = clock.elapsedTime;
+    const scale = reducedMotion || state ? 1 : entrance(t - seatedAt);
+    ensemble.current?.scale.setScalar(scale);
     if (bodyMat.current) {
       dampColor(bodyMat.current.color, target.body, 4, delta);
       dampColor(bodyMat.current.emissive, target.emissive, 4, delta);
@@ -91,13 +100,14 @@ export function Musician({ agent, seat, look, state, selected, onSelect, batonTi
       sheetMat.current.emissiveIntensity = damp(sheetMat.current.emissiveIntensity, running ? 0.45 : 0.03, 4, delta);
     }
     dampColor(spot.color, target.light, 4, delta);
-    spot.intensity = damp(spot.intensity, target.intensity, 3, delta);
+    spot.intensity = damp(spot.intensity, target.intensity * scale, 3, delta);
     if (glowMat.current) {
       if (target.glow) dampColor(glowMat.current.color, target.glow, 4, delta);
       glowMat.current.opacity = damp(glowMat.current.opacity, target.glow ? (running ? 0.5 + 0.12 * Math.sin(t * 3.2) : 0.38) : 0, 4, delta);
     }
     if (figure.current) {
-      figure.current.position.y = running ? Math.sin(t * 4 + seat.x) * 0.03 : damp(figure.current.position.y, 0, 6, delta);
+      figure.current.rotation.x = !reducedMotion && look === "succeeded" ? bowAngle(t - finale.current) : 0;
+      figure.current.position.y = .48 + (running ? Math.sin(t * 4 + seat.x) * .03 : 0);
     }
     if (bow.current) {
       bow.current.rotation.z = running ? Math.sin(t * 7 + seat.x) * 0.35 : damp(bow.current.rotation.z, 0, 6, delta);
@@ -163,6 +173,7 @@ export function Musician({ agent, seat, look, state, selected, onSelect, batonTi
       ) : null}
 
       <group
+        ref={ensemble}
         position={[seat.x, 0, seat.z]}
         rotation-y={seat.facing}
         onClick={(event) => {
@@ -176,16 +187,18 @@ export function Musician({ agent, seat, look, state, selected, onSelect, batonTi
         onPointerOut={() => setHovered(false)}
       >
         <Chair dim={skipped} />
-        <group ref={figure} visible={!skipped}>
-          <mesh position-y={0.95}>
-            <capsuleGeometry args={[0.26, 0.55, 6, 16]} />
-            <meshStandardMaterial ref={bodyMat} color={LOOKS.planned.body} roughness={0.55} />
-          </mesh>
-          <mesh position-y={HEAD_Y}>
-            <sphereGeometry args={[0.2, 24, 16]} />
-            <meshStandardMaterial color="#e8d8c0" roughness={0.6} />
-          </mesh>
-          <Instrument role={agent.role} bow={bow} />
+        <group ref={figure} visible={!skipped} position-y={.48}>
+          <group position-y={-.48}>
+            <mesh position-y={0.95}>
+              <capsuleGeometry args={[0.26, 0.55, 6, 16]} />
+              <meshStandardMaterial ref={bodyMat} color={LOOKS.planned.body} roughness={0.55} />
+            </mesh>
+            <mesh position-y={HEAD_Y}>
+              <sphereGeometry args={[0.2, 24, 16]} />
+              <meshStandardMaterial color="#e8d8c0" roughness={0.6} />
+            </mesh>
+            <Instrument role={agent.role} bow={bow} />
+          </group>
         </group>
         <mesh position={[0, 0.55, 0.62]}>
           <cylinderGeometry args={[0.02, 0.02, 1.1]} />

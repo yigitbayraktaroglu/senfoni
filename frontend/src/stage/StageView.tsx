@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Vector3 } from "three";
+import { AdditiveBlending, type AmbientLight, QuadraticBezierCurve3, type Sprite, Vector3 } from "three";
 import { QuadraticBezierLine } from "@react-three/drei";
 import type { PlanResponse } from "../../../shared/schemas";
 import type { RunState } from "../../../shared/runState";
 import { CONDUCTOR_ID, cardMeta, conductorLabel, statusLabel } from "../ListView";
 import { BATON_TIP, Conductor } from "./Conductor";
 import { stageLayout, type StageLayout } from "./layout";
-import { GREEN, type SeatLook } from "./look";
+import { damp, getGlowTexture, GREEN, type SeatLook } from "./look";
+import { SEAT_DELAY, useSuccessTime } from "./motion";
 import { Musician } from "./Musician";
 
 /** The time of the last cue, shared so the conductor's baton can flick when a musician is cued. */
@@ -66,7 +67,7 @@ export default function StageView({ plan, run, selectedId, onSelect }: StageView
             {sentBack ? <span className="seat-meta"> · {sentBack} sent back</span> : null}
           </span>
         </button>
-        {plan?.order.map((id) => {
+        {plan?.order.map((id, index) => {
           const agent = plan.plan.agents.find((item) => item.id === id);
           if (!agent) return null;
           const state = run?.agents[id];
@@ -77,6 +78,7 @@ export default function StageView({ plan, run, selectedId, onSelect }: StageView
               ref={register(id)}
               type="button"
               className="seat-label"
+              style={{ animationDelay: `${index * SEAT_DELAY}s` }}
               data-status={state?.status ?? "planned"}
               aria-pressed={selectedId === id}
               onClick={() => onSelect(id)}
@@ -113,12 +115,20 @@ function Scene({ plan, run, selectedId, onSelect, layout }: StageViewProps & { l
   const extent = layout.extent;
   const phase = run?.conductor.phase ?? "planned";
   const finished = run?.status === "succeeded";
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const house = useRef<AmbientLight>(null);
+  useFrame((_, delta) => {
+    if (house.current) {
+      const target = finished ? .75 : run ? .12 : .32;
+      house.current.intensity = damp(house.current.intensity, target, 4, delta);
+    }
+  });
 
   return (
     <>
       <color attach="background" args={["#0d0b0a"]} />
       <fog attach="fog" args={["#0d0b0a", extent * 1.6 + 10, extent * 1.6 + 30]} />
-      <ambientLight color="#fff1dd" intensity={finished ? 0.35 : 0.12} />
+      <ambientLight ref={house} color="#fff1dd" intensity={.32} />
       <hemisphereLight args={["#ffe7c2", "#120c08", finished ? 0.8 : 0.4]} />
       <directionalLight position={[0, 6, 10]} intensity={0.25} color="#ffe2b8" />
       <CameraRig layout={layout} />
@@ -132,7 +142,7 @@ function Scene({ plan, run, selectedId, onSelect, layout }: StageViewProps & { l
         cues={cues}
       />
 
-      {plan ? <DependencyArcs plan={plan} run={run} layout={layout} /> : null}
+      {plan ? <DependencyArcs reducedMotion={reducedMotion} plan={plan} run={run} layout={layout} /> : null}
 
       {plan?.plan.agents.map((agent) => {
         const seat = layout.seats[agent.id];
@@ -144,6 +154,9 @@ function Scene({ plan, run, selectedId, onSelect, layout }: StageViewProps & { l
             key={agent.id}
             agent={agent}
             seat={seat}
+            index={plan.order.indexOf(agent.id)}
+            reducedMotion={reducedMotion}
+            finished={finished}
             look={look}
             state={state}
             selected={selectedId === agent.id}
@@ -231,8 +244,8 @@ function Floor({ layout }: { layout: StageLayout }) {
 }
 
 /** Faint arcs from each agent to the agents waiting on it; an arc brightens once its source has finished. */
-function DependencyArcs({ plan, run, layout }: { plan: PlanResponse; run: RunState | null; layout: StageLayout }) {
-  const arcs: Array<{ key: string; from: [number, number, number]; to: [number, number, number]; mid: [number, number, number]; done: boolean }> = [];
+function dependencyPaths(plan: PlanResponse, layout: StageLayout) {
+  const arcs: Array<{ key: string; from: Point; to: Point; mid: Point; source: string }> = [];
   for (const agent of plan.plan.agents) {
     const to = layout.seats[agent.id];
     if (!to) continue;
@@ -245,24 +258,71 @@ function DependencyArcs({ plan, run, layout }: { plan: PlanResponse; run: RunSta
         from: [from.x, 1.0, from.z],
         to: [to.x, 1.0, to.z],
         mid: [(from.x + to.x) / 2, 1.0 + lift, (from.z + to.z) / 2],
-        done: run?.agents[dep]?.status === "succeeded",
+        source: dep,
       });
     }
   }
-  return (
-    <>
-      {arcs.map((arc) => (
+  return arcs;
+}
+
+interface DependencyProps {
+  plan: PlanResponse;
+  run: RunState | null;
+  layout: StageLayout;
+  reducedMotion: boolean;
+}
+
+function DependencyArcs({ plan, run, layout, reducedMotion }: DependencyProps) {
+  const arcs = useMemo(() => dependencyPaths(plan, layout), [plan, layout]);
+  return arcs.map((arc) => {
+    const done = run?.agents[arc.source]?.status === "succeeded";
+    return (
+      <group key={arc.key}>
         <QuadraticBezierLine
-          key={arc.key}
           start={arc.from}
           end={arc.to}
           mid={arc.mid}
-          color={arc.done ? GREEN : "#a08868"}
-          lineWidth={arc.done ? 2 : 1.4}
+          color={done ? GREEN : "#a08868"}
+          lineWidth={done ? 2 : 1.4}
           transparent
-          opacity={arc.done ? 0.7 : 0.4}
+          opacity={done ? .7 : .4}
           depthWrite={false}
         />
+        {!reducedMotion && <Handoff from={arc.from} mid={arc.mid} to={arc.to} done={done} />}
+      </group>
+    );
+  });
+}
+
+type Point = [number, number, number];
+
+function Handoff({ from, mid, to, done }: { from: Point; mid: Point; to: Point; done: boolean }) {
+  const clock = useThree((state) => state.clock);
+  const at = useSuccessTime(done, clock);
+  const lights = useRef<Array<Sprite | null>>([]);
+  const curve = useMemo(() => new QuadraticBezierCurve3(
+    new Vector3(...from), new Vector3(...mid), new Vector3(...to),
+  ), [from, mid, to]);
+
+  useFrame(() => {
+    const age = clock.elapsedTime - at.current;
+    for (const [i, light] of lights.current.entries()) {
+      if (!light) continue;
+      const p = (age - i * .038) / .86;
+      light.visible = p >= 0 && p < 1;
+      if (!light.visible) continue;
+      curve.getPoint(p, light.position);
+      light.material.opacity = Math.min(1, (1 - p) * 6) / (1 + i * .5);
+    }
+  });
+
+  return (
+    <>
+      {[.92, .58, .42, .3, .19].map((size, i) => (
+        <sprite key={size} ref={(node) => { lights.current[i] = node; }} visible={false} scale={size}>
+          <spriteMaterial map={getGlowTexture()} color={i ? "#ffb54b" : "#fff3b3"}
+            transparent depthWrite={false} blending={AdditiveBlending} />
+        </sprite>
       ))}
     </>
   );
