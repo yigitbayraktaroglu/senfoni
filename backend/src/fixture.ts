@@ -9,11 +9,11 @@
  * Closing: the conductor answers or delivers at once, except that a goal containing
  * "retry" (or "fail") makes it send one agent back first.
  */
-import { readFileSync } from "node:fs";
 import type { Plan, SendBackNote, Source, ToolName } from "../../shared/schemas";
+import { readBackendFile } from "./files";
 import { ProviderError, type ChatMessage, type Provider } from "./provider";
 
-const read = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
+const read = (name: string) => readBackendFile(`fixtures/${name}`);
 
 const REPORT_PLAN = read("phone-comparison.plan.json");
 const FAILURE_PLAN = read("phone-comparison-fail.plan.json");

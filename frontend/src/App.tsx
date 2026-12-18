@@ -2,6 +2,7 @@ import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode 
 import type { PlanResponse } from "../../shared/schemas";
 import { isTerminal, type RunState } from "../../shared/runState";
 import { ApiRequestError, generatePlan, getHealth, startRun } from "./api";
+import { DEMO, downloadDemoReport } from "./demo/client";
 import { ConductorPanel, DetailPanel } from "./DetailPanel";
 import { CONDUCTOR_ID, ListView } from "./ListView";
 import { ProviderCounts } from "./ToolActivity";
@@ -173,7 +174,12 @@ export function App() {
           {run?.status === "failed" && run.error ? <p className="bar-error">{run.error.message}</p> : null}
           {barError ? <p className="bar-error">{barError}</p> : null}
           {run?.reportBytes ? (
-            <a className="report" href={`/api/runs/${run.runId}/report`} download>
+            <a
+              className="report"
+              href={`/api/runs/${run.runId}/report`}
+              download
+              onClick={DEMO ? (e) => { e.preventDefault(); void downloadDemoReport(`/api/runs/${run.runId}/report`); } : undefined}
+            >
               {plan?.plan.answerForm === "report" ? "Download report" : "Download answer"}
             </a>
           ) : null}

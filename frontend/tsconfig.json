@@ -1,10 +1,17 @@
 {
   // Browser only: no Node types, so process, fs and similar fail the typecheck here.
+  // The static demo (src/demo) bundles backend code; the paths below point its few
+  // Node imports at the browser shims vite.config.ts swaps in for that build.
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "paths": {
+      "node:fs": ["./src/demo/shims/fs.ts"],
+      "node:fs/promises": ["./src/demo/shims/fs-promises.ts"],
+      "node:timers/promises": ["./src/demo/shims/timers-promises.ts"]
+    }
   },
   "include": ["src", "../shared"]
 }

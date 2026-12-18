@@ -402,7 +402,7 @@ export async function executeRun(run: Run, provider: Provider, options: Schedule
       console.error("Writing the result failed:", err);
       throw new RunFailure("REPORT_FAILED", "The result could not be saved.");
     }
-    run.append({ type: "answer.created", from: result.from, bytes: Buffer.byteLength(run.report) });
+    run.append({ type: "answer.created", from: result.from, bytes: new TextEncoder().encode(run.report).byteLength });
     run.append({ type: "run.succeeded" });
   }
 }

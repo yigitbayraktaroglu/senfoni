@@ -2,7 +2,6 @@
  * In-memory runs. Each run keeps an ordered event log and the state derived from it;
  * append() updates both together and then notifies SSE subscribers.
  */
-import { randomUUID } from "node:crypto";
 import { applyEvent, initialRunState, isTerminal, type RunState } from "../../shared/runState";
 import type { Plan, ProviderMode, RunEvent } from "../../shared/schemas";
 
@@ -100,7 +99,7 @@ export class RunStore {
   create(plan: Plan, mode: ProviderMode, goal = ""): Run {
     const active = [...this.runs.values()].find((r) => !r.finished);
     if (active) throw new RunActiveError(`Run ${active.id} is still running.`);
-    const run = new Run(randomUUID(), plan, mode, this.deltaFlushMs, goal);
+    const run = new Run(crypto.randomUUID(), plan, mode, this.deltaFlushMs, goal);
     this.runs.set(run.id, run);
     for (const id of [...this.runs.keys()].slice(0, Math.max(0, this.runs.size - KEEP_RUNS))) this.runs.delete(id);
     return run;

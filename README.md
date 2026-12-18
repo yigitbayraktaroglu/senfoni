@@ -28,6 +28,8 @@ Open [localhost:5173](http://localhost:5173) and check for the **fixture** badge
 3. Select **Conductor** during review. Look for its note about the battery test, then watch which agents get a second attempt.
 4. Open **Download report** to inspect the Markdown, collected sources and authorship. The fixture labels its data as synthetic.
 
+**Static demo.** `npm run build:demo` bundles the backend into the page with the fixture provider, so the same planner, scheduler and event stream run in the browser with no server. The [Pages workflow](.github/workflows/pages.yml) publishes it to GitHub Pages on every push to `main`. Try it locally with `npm run build:demo && npm run preview:demo`.
+
 For a presentation, open **How it works**. Use **←** and **→** to advance through seven steps. **Grok API** shows shortened request and response examples for each step. **Olostep API** has four examples you can browse separately. The walkthrough is independent of the current run.
 
 ## What happens when one source is weak?

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { RunEventSchema, type RunEvent, type RunEventType } from "../../shared/schemas";
 import { applyEvent, initialRunState, type RunState } from "../../shared/runState";
+import { DEMO, DemoEventSource } from "./demo/client";
 
 /** Every event type, from the schema, so a new event cannot be missed here. */
 const EVENT_TYPES: RunEventType[] = RunEventSchema.options.map((option) => option.shape.type.value);
@@ -26,7 +27,8 @@ export function useRunStream(runId: string | null, agentIds: readonly string[], 
     setState(initialRunState(runId, ids));
     setConnectionError(null);
 
-    const source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/events`);
+    const path = `/api/runs/${encodeURIComponent(runId)}/events`;
+    const source = DEMO ? new DemoEventSource(path) : new EventSource(path);
     let terminal = false;
     let lastSeq = -1;
 

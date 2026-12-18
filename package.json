@@ -15,7 +15,9 @@
     "smoke": "tsx --env-file-if-exists=backend/.env backend/scripts/smoke.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p backend && tsc -p frontend",
-    "build": "vite build"
+    "build": "vite build",
+    "build:demo": "vite build --mode demo",
+    "preview:demo": "vite preview --mode demo"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

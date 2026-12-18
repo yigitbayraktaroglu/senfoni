@@ -2,11 +2,11 @@
  * Builds the planner and worker prompts. The texts live in backend/prompts/: Markdown
  * templates with {{placeholders}}, and fragments.json for the short pieces picked per agent.
  */
-import { readFileSync } from "node:fs";
 import { OLOSTEP_PLAN_LIMIT, PLAN_LIMITS, type Plan, type Role, type Source } from "../../shared/schemas";
+import { readBackendFile } from "./files";
 import type { ChatMessage, WorkInput, WorkRequest } from "./provider";
 
-const read = (name: string) => readFileSync(new URL(`../prompts/${name}`, import.meta.url), "utf8");
+const read = (name: string) => readBackendFile(`prompts/${name}`);
 /** Templates end with one newline in the file; the prompt does not. */
 const template = (name: string) => read(name).replace(/\n$/, "");
 

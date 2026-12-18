@@ -1,3 +1,4 @@
+import { DEMO, demoFetch } from "./demo/client";
 import type { ApiError, Plan, PlanResponse, ProviderMode, RunCreatedResponse } from "../../shared/schemas";
 
 export class ApiRequestError extends Error {
@@ -35,7 +36,7 @@ function errorFrom(body: unknown, status: number): ApiRequestError {
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, init);
+    res = await (DEMO ? demoFetch(path, init) : fetch(path, init));
   } catch {
     throw new ApiRequestError("API not reachable.", 0);
   }

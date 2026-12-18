@@ -49,6 +49,7 @@ build/
 # --- Node -----------------------------------------------------------------
 node_modules/
 frontend/dist/
+frontend/dist-demo/
 .vite/
 *.tsbuildinfo
 npm-debug.log*
