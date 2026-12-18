@@ -3,6 +3,7 @@ import type { PlanResponse } from "../../shared/schemas";
 import { isTerminal, type RunState } from "../../shared/runState";
 import { ApiRequestError, generatePlan, getHealth, startRun } from "./api";
 import { DEMO, downloadDemoReport } from "./demo/client";
+import { SCENARIOS } from "./demo/scenarios";
 import { ConductorPanel, DetailPanel } from "./DetailPanel";
 import { CONDUCTOR_ID, ListView } from "./ListView";
 import { ProviderCounts } from "./ToolActivity";
@@ -18,7 +19,7 @@ const VIEW_KEY = "senfoni.view";
 const DEMO_GOAL = "Compare the iPhone 17 Pro and Galaxy S26 Ultra and write a buying guide.";
 
 export function App() {
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState(DEMO ? SCENARIOS[0]!.goal : "");
   const [planGoal, setPlanGoal] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
@@ -135,21 +136,40 @@ export function App() {
           <label className="goal-label" htmlFor="goal">
             Goal
           </label>
-          <textarea
-            id="goal"
-            value={goal}
-            placeholder={DEMO_GOAL}
-            maxLength={1000}
-            readOnly={runActive}
-            title={runActive ? "The goal is locked while the agents perform." : undefined}
-            onChange={(event) => onGoal(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
+          {DEMO ? (
+            <>
+              <select
+                id="goal"
+                value={goal}
+                disabled={runActive}
+                title={runActive ? "The goal is locked while the agents perform." : undefined}
+                onChange={(event) => onGoal(event.target.value)}
+              >
+                {SCENARIOS.map((scenario) => (
+                  <option key={scenario.goal} value={scenario.goal}>
+                    {scenario.goal}
+                  </option>
+                ))}
+              </select>
+              <p className="goal-hint">{SCENARIOS.find((scenario) => scenario.goal === goal)?.hint}</p>
+            </>
+          ) : (
+            <textarea
+              id="goal"
+              value={goal}
+              placeholder={DEMO_GOAL}
+              maxLength={1000}
+              readOnly={runActive}
+              title={runActive ? "The goal is locked while the agents perform." : undefined}
+              onChange={(event) => onGoal(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+          )}
           <div className="actions">
             <button type="submit" disabled={busy} title="Generate (⌘ Enter)">
               {planning ? "Generating…" : "Generate"}

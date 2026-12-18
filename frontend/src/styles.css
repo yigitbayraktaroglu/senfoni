@@ -99,7 +99,8 @@ a { color: var(--amber); }
 .goal-form { display: grid; gap: 0.65rem; }
 .goal-label { font-weight: 650; }
 
-textarea {
+textarea,
+.goal-form select {
   width: 100%;
   min-height: 4.75rem;
   resize: vertical;
@@ -114,6 +115,11 @@ textarea {
 
 textarea::placeholder { color: var(--dim); }
 textarea:read-only { color: var(--quiet); cursor: not-allowed; }
+
+/* The static demo picks from the fixture scenarios instead of free text. */
+.goal-form select { min-height: 0; resize: none; cursor: pointer; }
+.goal-form select:disabled { color: var(--quiet); cursor: not-allowed; }
+.goal-hint { margin: 0; color: var(--quiet); font-size: 0.9rem; line-height: 1.4; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 

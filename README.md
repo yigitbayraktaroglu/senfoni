@@ -4,7 +4,7 @@
 
 Give Senfoni a goal. A Grok conductor chooses the team, assigns tools and decides which tasks depend on others. A TypeScript scheduler runs independent agents in parallel. The **same conductor** reviews the evidence, can ask for specific corrections, and either answers you directly or delivers a Markdown report.
 
-[Run the demo](#run-the-demo) · [Test prompts](#test-prompts) · [Follow a revision](#what-happens-when-one-source-is-weak) · [Architecture](docs/architecture.md) · [API and verification](docs/verification.md) · [Use live Grok](#use-live-grok)
+**[Try the live demo](https://yigitbayraktaroglu.github.io/senfoni/)** · [Run the demo](#run-the-demo) · [Test prompts](#test-prompts) · [Follow a revision](#what-happens-when-one-source-is-weak) · [Architecture](docs/architecture.md) · [API and verification](docs/verification.md) · [Use live Grok](#use-live-grok)
 
 ![Senfoni showing a five-agent buying guide plan. Three front-row researchers feed an analyst and a writer. The selected researcher's tools and dependencies appear on the right.](docs/stage.png)
 
@@ -28,7 +28,7 @@ Open [localhost:5173](http://localhost:5173) and check for the **fixture** badge
 3. Select **Conductor** during review. Look for its note about the battery test, then watch which agents get a second attempt.
 4. Open **Download report** to inspect the Markdown, collected sources and authorship. The fixture labels its data as synthetic.
 
-**Static demo.** `npm run build:demo` bundles the backend into the page with the fixture provider, so the same planner, scheduler and event stream run in the browser with no server. The [Pages workflow](.github/workflows/pages.yml) publishes it to GitHub Pages on every push to `main`. Try it locally with `npm run build:demo && npm run preview:demo`.
+**Static demo.** The [live demo](https://yigitbayraktaroglu.github.io/senfoni/) runs in your browser with synthetic data and no API keys. Pick one of the fixture goals from the list. `npm run build:demo` bundles the backend into the page with the fixture provider, so the same planner, scheduler and event stream run in the browser with no server. The [Pages workflow](.github/workflows/pages.yml) publishes it to GitHub Pages on every push to `main`. Try it locally with `npm run build:demo && npm run preview:demo`.
 
 For a presentation, open **How it works**. Use **←** and **→** to advance through seven steps. **Grok API** shows shortened request and response examples for each step. **Olostep API** has four examples you can browse separately. The walkthrough is independent of the current run.
 
