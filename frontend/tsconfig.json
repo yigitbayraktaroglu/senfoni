@@ -1,0 +1,10 @@
+{
+  // Browser only: no Node types, so process, fs and similar fail the typecheck here.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "jsx": "react-jsx"
+  },
+  "include": ["src", "../shared"]
+}

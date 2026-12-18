@@ -1,0 +1,10 @@
+{
+  // shared/ sees neither Node nor DOM types,
+  // so it stays usable from both sides.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["shared"]
+}

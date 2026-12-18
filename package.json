@@ -1,0 +1,43 @@
+{
+  "name": "senfoni",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Turns a goal into an orchestra of AI agents that work in parallel. Your agents, conducted.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c yellow,cyan \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "tsx watch --env-file-if-exists=backend/.env backend/src/server.ts",
+    "dev:web": "vite",
+    "smoke": "tsx --env-file-if-exists=backend/.env backend/scripts/smoke.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p backend && tsc -p frontend",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "hono": "^5.0.3",
+    "openai": "^7.77.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
