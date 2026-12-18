@@ -112,3 +112,7 @@ git config core.hooksPath .githooks
 ```
 
 Committed fixtures must be synthetic. Never commit `backend/.env` or anything in `backend/runs/`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
