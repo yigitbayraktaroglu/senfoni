@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <style>
+    .tile { fill: #ffffff; stroke: #111111; }
+    .ink { fill: #111111; }
+    .ring { fill: none; stroke: #111111; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #111111; stroke: #f3f3f3; }
+      .ink { fill: #f3f3f3; }
+      .ring { stroke: #f3f3f3; }
+    }
+  </style>
+  <rect class="tile" x="5" y="5" width="150" height="150" rx="34" stroke-width="10" />
+  <circle class="ink" cx="32" cy="104" r="10" />
+  <circle class="ink" cx="48" cy="68" r="10" />
+  <circle class="ink" cx="80" cy="53" r="10" />
+  <circle class="ink" cx="112" cy="68" r="10" />
+  <circle class="ink" cx="128" cy="104" r="10" />
+  <circle class="ring" cx="80" cy="118" r="13" stroke-width="8" />
+</svg>
