@@ -59,3 +59,4 @@ npm-debug.log*
 .vscode/
 *.swp
 .claude/
+.agents/
