@@ -106,9 +106,15 @@ export function App() {
             readOnly={runActive}
             title={runActive ? "The goal is locked while the agents perform." : undefined}
             onChange={(event) => onGoal(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
           />
           <div className="actions">
-            <button type="submit" disabled={busy}>
+            <button type="submit" disabled={busy} title="Generate (⌘ Enter)">
               {planning ? "Generating…" : "Generate"}
             </button>
             <button type="button" disabled={!goalMatches || busy} onClick={() => void onPerform()}>
@@ -117,17 +123,23 @@ export function App() {
           </div>
         </form>
         <div className="readout">
-          <p className="status" role="status">
-            {statusText(planning, plan !== null, run)}
-            <Elapsed startedAt={run?.startedAt} endedAt={run?.endedAt} running={run?.status === "running"} />
-          </p>
-          <p className={`badge badge-${badgeLabel(badge)}`}>{badgeLabel(badge)}</p>
+          <div className="readout-line">
+            <p className="status" role="status" data-run={run?.status ?? "idle"}>
+              {statusText(planning, plan !== null, run)}
+              <Elapsed startedAt={run?.startedAt} endedAt={run?.endedAt} running={run?.status === "running"} />
+            </p>
+            <p className={`badge badge-${badgeLabel(badge)}`} title={badgeTitle(badge)}>
+              {badgeLabel(badge)}
+            </p>
+          </div>
+          {run && plan ? <Progress run={run} total={plan.order.length} /> : null}
+          {run?.status === "failed" && run.error ? <p className="bar-error">{run.error.message}</p> : null}
+          {barError ? <p className="bar-error">{barError}</p> : null}
           {run?.reportBytes ? (
-            <a className="report" href={`/api/runs/${run.runId}/report`}>
+            <a className="report" href={`/api/runs/${run.runId}/report`} download>
               Download report
             </a>
           ) : null}
-          {barError ? <p className="bar-error">{barError}</p> : null}
         </div>
       </header>
       <div className="stage">
@@ -160,13 +172,44 @@ function followAgent(plan: PlanResponse | null, run: RunState | null): string | 
   return best?.id ?? plan.order[0] ?? null;
 }
 
+/** How many agents have ended, and a bar split by outcome. */
+function Progress({ run, total }: { run: RunState; total: number }) {
+  const count = (status: string) => Object.values(run.agents).filter((agent) => agent.status === status).length;
+  const done = count("succeeded");
+  const failed = count("failed");
+  const skipped = count("skipped");
+  const running = count("running");
+  const ended = done + failed + skipped;
+  const parts = [`${ended} of ${total} agents finished`];
+  if (running) parts.push(`${running} running`);
+  if (failed) parts.push(`${failed} failed`);
+  if (skipped) parts.push(`${skipped} skipped`);
+  const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
+  return (
+    <div className="progress">
+      <div className="progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={ended}>
+        <span className="progress-done" style={{ width: pct(done) }} />
+        <span className="progress-failed" style={{ width: pct(failed) }} />
+        <span className="progress-skipped" style={{ width: pct(skipped) }} />
+      </div>
+      <p className="progress-text">{parts.join(", ")}</p>
+    </div>
+  );
+}
+
 function statusText(planning: boolean, hasPlan: boolean, run: RunState | null): string {
   if (planning) return "Generating the plan";
   if (run?.status === "pending" || run?.status === "running") return "Performing";
-  if (run?.status === "succeeded") return "Complete";
-  if (run?.status === "failed") return run.error?.message ?? "The run failed";
+  if (run?.status === "succeeded") return "Finished";
+  if (run?.status === "failed") return "Run failed";
   if (hasPlan) return "Plan ready";
-  return "Waiting";
+  return "Waiting for a goal";
+}
+
+function badgeTitle(mode: string | null): string | undefined {
+  if (mode === "grok") return "Agents run on Grok with live web and X search.";
+  if (mode === "fixture") return "Synthetic demo data, no API calls.";
+  return undefined;
 }
 
 function formatElapsed(startedAt: number, endedAt?: number): string {
