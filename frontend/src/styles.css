@@ -363,7 +363,6 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--hall);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
   font-size: 0.95rem;
@@ -580,7 +579,7 @@ button:disabled {
 }
 
 .sound-toggle[aria-pressed="true"] span { color: var(--amber); }
-.final-result h3 { color: var(--green); }
+.final-result > h3 { color: var(--green); }
 
 @media (prefers-reduced-motion: no-preference) {
   .final-result { animation: reveal-result .55s ease-out both; }
@@ -594,3 +593,28 @@ button:disabled {
   .seat-label[data-status="planned"] { animation: seat-in .38s ease-out backwards; }
   @keyframes seat-in { from { opacity: 0; } }
 }
+
+.markdown { overflow-wrap: anywhere; line-height: 1.55; }
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.25em 0 .45em;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -.015em;
+  line-height: 1.25;
+}
+.markdown h1 { font-size: 1.32rem; }
+.markdown h2 { font-size: 1.1rem; }
+.markdown :is(p, ol, ul, blockquote, pre, .markdown-table) { margin: .7em 0; font-size: inherit; color: inherit; }
+.markdown :is(ul, ol) { padding-left: 1.4em; }
+.markdown li + li { margin-top: .3em; }
+.markdown blockquote { border-left: 3px solid var(--amber); padding-left: .8em; color: var(--quiet); font-style: normal; }
+.markdown code { font: .9em/1.55 ui-monospace, monospace; background: #30261e; padding: .1em .3em; border-radius: .25em; }
+.markdown pre { overflow: auto; padding: .8em; background: #241e19; border-radius: .4em; }
+.markdown pre code { padding: 0; background: transparent; }
+.markdown hr { border: none; border-top: 1px solid var(--line); }
+.markdown-table { overflow-x: auto; }
+.markdown table { width: 100%; border-collapse: collapse; font-size: .9em; text-align: left; }
+.markdown th, .markdown td { min-width: 5.5em; padding: .5em; border: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }
+.markdown th { color: var(--quiet); background: #29211a; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }

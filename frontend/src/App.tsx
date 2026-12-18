@@ -4,6 +4,7 @@ import { isTerminal, type RunState } from "../../shared/runState";
 import { ApiRequestError, generatePlan, getHealth, startRun } from "./api";
 import { ConductorPanel, DetailPanel } from "./DetailPanel";
 import { CONDUCTOR_ID, ListView } from "./ListView";
+import { Walkthrough } from "./Walkthrough";
 import { useSound } from "./sound";
 import { useRunStream } from "./runReducer";
 
@@ -110,6 +111,7 @@ export function App() {
         <div className="brand">
           <p className="brand-name">Senfoni</p>
           <p className="brand-line">Your agents, conducted.</p>
+          <Walkthrough />
           <button
             className="sound-toggle"
             type="button"

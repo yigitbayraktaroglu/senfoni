@@ -1,0 +1,132 @@
+.tour-open {
+  display: block;
+  margin-top: .8rem;
+  padding: .35rem .75rem;
+  color: var(--amber);
+  font-size: .9rem;
+}
+
+.tour {
+  width: min(66rem, 96vw);
+  max-height: 94dvh;
+  padding: 0;
+  background: var(--slip);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overscroll-behavior: contain;
+}
+
+.tour::backdrop { background: #080605de; }
+
+.tour header, .tour footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .8rem 2rem;
+  background: var(--slip);
+}
+
+.tour header { border-bottom: 1px solid var(--line); }
+.tour header button { font: 1.65rem/1 system-ui; padding: .3rem .6rem; border-color: transparent; }
+.tour footer { border-top: 1px solid var(--line); position: sticky; bottom: 0; }
+.tour footer .tour-next { color: var(--amber-ink); background: var(--amber); }
+.tour footer .tour-next:hover { background: #eeb262; }
+.tour nav { display: flex; }
+.tour nav button { padding: .8rem .45rem; border: 0; }
+.tour nav button::before {
+  content: "";
+  display: block;
+  width: .65rem;
+  height: .65rem;
+  background: var(--dim);
+  border-radius: 100%;
+}
+.tour nav button[aria-current]::before { background: var(--amber); transform: scale(1.4); }
+
+.tour-body {
+  display: grid;
+  grid-template-columns: 47% 53%;
+  align-items: center;
+  background: var(--hall);
+}
+
+.tour section { padding: clamp(1.25rem, 3vw, 3rem); }
+.tour blockquote { margin: 0 0 2rem; color: var(--quiet); font: italic 1.3rem/1.45 Georgia, serif; }
+.tour section span { color: var(--amber); font-weight: 600; }
+.tour h2 { font-size: clamp(1.7rem, 3vw, 2.6rem); letter-spacing: -.035em; line-height: 1.1; margin: .6rem 0 1rem; text-wrap: balance; }
+.tour p { margin: 0; font-size: 1.125rem; line-height: 1.55; color: var(--quiet); }
+
+.score { width: 100%; max-height: 63dvh; padding: 1.25rem; }
+.score path, .score rect { stroke: #655142; }
+.score rect { fill: var(--slip); stroke-width: 1.5; }
+.score text { fill: var(--quiet); text-anchor: middle; font-weight: 650; font-size: 18px; }
+.score text + text { font-size: 15px; font-weight: 450; fill: var(--dim); }
+.score .playing rect { fill: #39260f; stroke: var(--amber); stroke-width: 2; }
+.score .playing text { fill: var(--text); }
+.score .playing text + text { fill: var(--amber); }
+.score .finished text + text { fill: var(--green); }
+.score .cue { stroke: var(--amber); stroke-dasharray: 6 4; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .score .cue { animation: trace .65s linear infinite; }
+  @keyframes trace { to { stroke-dashoffset: -10; } }
+}
+
+@media (max-width: 760px) {
+  .tour-body { display: block; }
+  .tour header, .tour footer { padding: .5rem .75rem; }
+  .tour footer > button { padding: .4rem .55rem; font-size: .9rem; }
+  .tour nav button { padding-inline: .33rem; }
+  .tour section { padding: 1rem; }
+  .tour blockquote { font-size: 1rem; margin-bottom: .75rem; }
+  .tour p { font-size: 1rem; }
+  .score { display: block; padding: .25rem .25rem 1rem; max-height: 48dvh; }
+}
+
+.tour header .tour-mode {
+  margin-left: auto;
+  margin-right: .75rem;
+  font: 600 .94rem/1.35 system-ui;
+  color: var(--amber);
+  border-color: var(--amber);
+  padding: .45rem .9rem;
+}
+
+.grok-example {
+  padding: 1.25rem 2rem;
+  background: var(--hall);
+  font-size: .95rem;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+
+.grok-example strong { color: var(--text); font-size: 1.15rem; }
+.grok-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1rem 0 .6rem;
+}
+.grok-pair b { color: var(--amber); }
+.grok-content {
+  height: min(45dvh, 26rem);
+  margin: .4rem 0 0;
+  overflow: auto;
+
+  padding: 1rem;
+  font-size: .9rem;
+  color: var(--text);
+  background: var(--slip);
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+}
+
+@media (max-width: 760px) {
+  .tour header .tour-mode { font-size: .8rem; margin-inline: .3rem; padding: .35rem .5rem; }
+  .grok-example { padding: .9rem; }
+  .grok-pair { grid-template-columns: minmax(0, 1fr); }
+  .grok-content { height: 24dvh; font-size: .8rem; }
+}
+.grok-content > pre { white-space: pre-wrap; margin: 0; font: inherit; font-family: ui-monospace, monospace; }
+.grok-content > b { display: block; margin: 1rem 0 .65rem; padding-top: .8rem; border-top: 1px solid var(--line); }

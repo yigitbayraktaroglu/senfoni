@@ -1,3 +1,4 @@
+import { MarkdownText } from "./MarkdownText";
 import { useEffect, useRef } from "react";
 import type { Agent, Plan } from "../../shared/schemas";
 import type { AgentState, RunState } from "../../shared/runState";
@@ -188,7 +189,7 @@ function Output({
   waiting: boolean;
   waitingText?: string;
 }) {
-  const ref = useRef<HTMLPreElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
   useEffect(() => {
@@ -200,7 +201,7 @@ function Output({
     return <p className="quiet">{waiting ? waitingText : streaming ? "Working…" : "No output."}</p>;
   }
   return (
-    <pre
+    <div
       ref={ref}
       className="output"
       data-streaming={streaming}
@@ -210,8 +211,8 @@ function Output({
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
     >
-      {text}
-    </pre>
+      <MarkdownText text={text} />
+    </div>
   );
 }
 

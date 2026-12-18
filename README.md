@@ -1,118 +1,110 @@
 # Senfoni
 
-**Your agents, conducted.** Senfoni turns a goal into a small team of AI agents, led by a conductor. The conductor plans the team as a dependency graph, the agents run in parallel where they can, and then the conductor reads their results. It answers you itself, or delivers a report when you asked for one, and it can send agents back to fix their work first. The browser shows every step live.
+**Watch a team of AI agents research, revise and deliver an answer on a live orchestral stage.**
 
-## How a run works
+Give Senfoni a goal. A Grok conductor chooses the team, assigns tools and decides which tasks depend on others. A TypeScript scheduler runs independent agents in parallel. The **same conductor** reviews the evidence, can ask for specific corrections, and either answers you directly or delivers a Markdown report.
 
-1. **Plan.** The conductor picks the agents, their tasks, tools and dependencies, and the form of the result: a direct answer, or a report written by a writer agent when the goal asks for a document.
-2. **Perform.** Agents with no dependencies start at once; the others start when their inputs are ready. At most three run at the same time.
-3. **Close.** The conductor reviews every result in the same conversation it planned in. It writes the answer, delivers the writer's report, or sends up to two agents back with a note; those agents and the ones that depend on them run again, and the conductor closes once more. Sending back is optional and happens at most once per run.
+[Run the demo](#run-the-demo) · [Follow a revision](#what-happens-when-one-source-is-weak) · [Architecture](docs/architecture.md) · [API and verification](docs/verification.md) · [Use live Grok](#use-live-grok)
 
-## Requirements
+![Senfoni showing a five-agent buying guide plan. Three front-row researchers feed an analyst and a writer. The selected researcher's tools and dependencies appear on the right.](docs/stage.png)
 
-- Node.js 22 or later
-- An xAI API key, only for live runs. Fixture mode needs no key.
+*The built-in synthetic plan before execution. Select a musician to inspect its task, searches, sources and output.*
 
-## Quick start
+## Run the demo
 
-```bash
-npm install
-```
+Use **Node.js 22+** and npm. A fresh clone uses synthetic data and needs no API key. After installation, the demo runs locally without calling a model.
 
 ```bash
+git clone https://github.com/yigitbayraktaroglu/senfoni.git
+cd senfoni
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. Without a `backend/.env`, the API starts in fixture mode, so you can try the whole flow offline and for free.
+Open [localhost:5173](http://localhost:5173) and check for the **fixture** badge. If you already have live credentials configured, start with `PROVIDER_MODE=fixture npm run dev` in a POSIX shell.
 
-## Commands
+1. Paste **Compare the iPhone 17 Pro and Galaxy S26 Ultra and write a buying guide. Retry.**
+2. Click **Generate** to inspect the five-agent plan. Click **Perform** and watch three researchers start together.
+3. Select **Conductor** during review. Look for its note about the battery test, then watch which agents get a second attempt.
+4. Open **Download report** to inspect the Markdown, collected sources and authorship. The fixture labels its data as synthetic.
 
-| Command | What it does |
+For a presentation, open **How it works**. Use **←** and **→** to advance through seven steps. **Grok request & response** shows abbreviated synthetic JSON for each step. The walkthrough is independent of the current run.
+
+## What happens when one source is weak?
+
+In the demo, the iPhone researcher cites a single battery test. The conductor asks it to check a second source. A new measurement could change the analyst’s comparison and the writer’s recommendation. It has no bearing on the Galaxy specs or the owner feedback on X.
+
+```mermaid
+flowchart LR
+    I["iPhone researcher"] --> A["Spec analyst"]
+    G["Galaxy researcher"] --> A
+    A --> W["Guide writer"]
+    X["Owner sentiment on X"] --> W
+    W --> C["Conductor"]
+    C -. "Check a second test" .-> I
+    C --> R["Markdown report"]
+    classDef repeat fill:#422c16,color:#fff1dc,stroke:#e4a04a,stroke-width:2px
+    class I,A,W repeat
+```
+
+**Three agents repeat. Two keep their results.** The highlighted tasks form the affected branch. The dotted feedback arrow starts a new execution round. The underlying task graph stays acyclic.
+
+The [fixture provider](backend/src/fixture.ts) scripts this decision so anyone can reproduce it. In live mode, Grok decides whether to request a revision. Both modes use the same [graph validator](backend/src/validate.ts), [scheduler](backend/src/scheduler.ts), event stream and [report writer](backend/src/report.ts).
+
+### Try a different outcome
+
+| Goal in fixture mode | What to look for |
 | --- | --- |
-| `npm run dev` | Starts the API (port 8787, restarts on code changes) and the Vite web app (port 5173) together. Vite forwards `/api` to the API. |
-| `npm run dev:api` | Starts only the API. |
-| `npm run dev:web` | Starts only the web app. |
-| `npm test` | Runs the Vitest suite once. |
-| `npm run typecheck` | Type-checks the root config, the backend and the frontend. |
-| `npm run build` | Builds the web app into `frontend/dist`. |
-| `npm run smoke [plan\|work\|limit]` | Calls the live Grok API to check planning, a streamed worker with search, and the tool-call limit. Needs `backend/.env` and costs a little. |
+| `Which phone has better battery life?` | The conductor streams a direct answer. There is no writer. |
+| `Write a phone buying guide.` | Three researchers, one analyst and one writer finish without a revision. |
+| `Write a phone buying guide. Retry.` | The conductor requests better evidence after a successful first pass. |
+| `Write a phone buying guide. Fail.` | The X search fails, the writer is skipped, and the conductor recovers the blocked branch. |
 
-## Modes
+Fixture mode selects from [fixed phone scenarios](backend/fixtures/) using keywords. Use live mode for arbitrary goals.
 
-The API runs in one of two modes, chosen by `PROVIDER_MODE`.
+## Reading the orchestra
 
-- **`fixture`** (default): synthetic plans, agent outputs and conductor replies with realistic timing. It goes through the same planner, scheduler, event stream and result file as a live run. A goal that asks for a guide, report or write-up gets a phone buying guide plan; any other goal gets a short phone battery answer. A goal containing "retry" makes the conductor send one agent back. A goal containing "fail" makes one agent fail on its first attempt, and the conductor sends it back. Results from fixture runs say they hold synthetic data.
-- **`grok`**: real runs on xAI's Grok with web and X search.
+| What you see or hear | What the system is doing |
+| --- | --- |
+| A musician in the front row | The agent has no prerequisites. Rows further back represent dependency depth. |
+| Multiple spotlights and musical parts | Agents are working concurrently. Up to three may run at once. |
+| Rising notes and light moving between seats | An agent searched, or a completed result is moving along a dependency. |
+| A red musician or empty chair | The agent failed or was skipped. Select it to inspect the reason. |
+| The conductor lights up | It is reviewing results against the original goal and plan. |
+| A bow and closing cadence | The run succeeded. The result opens in the conductor panel. |
 
-To set up live runs, copy the example file and fill it in:
+The browser builds the stage and **List** view from the same events. List also works without WebGL. **Sound** is optional. Active agents share an eight-bar theme in 6/8, with violin for researchers, cello for analysts, horn for critics and piano for writers. [Explore the score](frontend/src/music.ts) and [stage motion](frontend/src/stage/motion.ts).
+
+## Use live Grok
+
+Copy [the environment template](backend/.env.example) to `backend/.env` if you do not already have one. Set `PROVIDER_MODE=grok`, `XAI_API_KEY` and `GROK_MODEL`, then restart `npm run dev`. Confirm the **live** badge before generating a plan. Planning, agent work and review can incur charges.
+
+The [backend provider](backend/src/grok.ts) uses the OpenAI JavaScript SDK to call **xAI’s Responses API** at `https://api.x.ai/v1`. The conductor requests structured plans and assigns `web_search`, `x_search`, both or neither to each worker. The API key stays on the server.
+
+## Verify the implementation
 
 ```bash
-cp backend/.env.example backend/.env
+npm test
+npm run typecheck
+npm run build
 ```
 
-```dotenv
-XAI_API_KEY=your-xai-api-key
-GROK_MODEL=your-grok-model-id
-PROVIDER_MODE=grok
-```
+The Vitest suite runs without credentials. For a browser-free demonstration, [run the API check](docs/verification.md#verify-a-revision-from-the-terminal) to assert exactly which agents repeated and who delivered the report.
 
-To force fixture mode for one session while `backend/.env` says `grok` (a variable that is already set is not overwritten by the env file):
-
-```bash
-PROVIDER_MODE=fixture npm run dev
-```
-
-| Variable | Default | Meaning |
+| Question | Implementation | Automated checks |
 | --- | --- | --- |
-| `PROVIDER_MODE` | `fixture` | `grok` or `fixture` |
-| `XAI_API_KEY` | none | Required in `grok` mode |
-| `GROK_MODEL` | none | Required in `grok` mode |
-| `API_PORT` | `8787` | API port; Vite forwards `/api` to it |
+| Can a cyclic or malformed plan run? | [Plan validation](backend/src/validate.ts) | [Graph rules](backend/test/validate.test.ts) |
+| Who controls concurrency and retries? | [Scheduler](backend/src/scheduler.ts) | [Parallelism, timeouts and revisions](backend/test/scheduler.test.ts) |
+| How does the conductor retain context? | [Conversation builder](backend/src/prompts.ts) | [Conversation history](backend/test/scheduler.test.ts) |
+| How are searches and citations extracted? | [Grok stream collector](backend/src/grokStream.ts) | [Stream events](backend/test/grokWorker.test.ts) |
+| Can the browser resume after a disconnect? | [Event store](backend/src/store.ts) and [shared reducer](shared/runState.ts) | [SSE replay and recovery](backend/test/runs.test.ts) |
 
-## Using the web app
+## Scope and contributing
 
-1. Type a goal and press **Generate**. The plan appears on the stage: the conductor on the podium, agents with no dependencies in the front row, and each row further back waiting on the rows in front. **Stage | List** switches to a plain list of the same rows; the list is also shown when the browser cannot draw the stage.
-2. Press **Perform**. The conductor cues each agent as it starts; a running agent is in the spotlight, notes rise when it searches, and it turns green when done, red when it fails, or leaves an empty chair when skipped. Click an agent or its label to see its task, searches, streamed text and sources.
-3. The conductor stands on the podium (in the list, its card sits above the rows). It lights up while the conductor reviews, and its panel shows the answer as it streams and any agents it sent back. A sent-back agent shows its attempt number and the conductor's note.
-4. When the run finishes, **Download answer** or **Download report** gives the result as Markdown. It is also saved to `backend/runs/<runId>/report.md`.
+Senfoni is a local, single-user application. One run can be active per API process. Recent event histories live in memory. Successful results are also saved to `backend/runs/<runId>/report.md`. Review generated claims against their sources before relying on them.
 
-**Sound on/off** controls both views. Audio starts when you press **Perform**. Researchers play violin tones, analysts cello, critics horn and writers piano. Active agents play a shared eight-bar theme in 6/8. The first active agent carries the tune, and others add harmony and rhythm. Searches and agent outcomes accent the next eighth note. The piano softens during review, and a short cadence closes the run. On stage, lights travel along the dependency lines as agents finish. When the run succeeds, the musicians bow and the conductor panel opens with the result. You can still select any agent to inspect its work.
+For the design decisions and limits, see [Architecture](docs/architecture.md). For commands, configuration, endpoint contracts and troubleshooting, see [Verification and API](docs/verification.md).
 
-Editing the goal clears the plan. The goal is locked while a run is active, and only one run can be active at a time.
+Enable the repository’s [pre-commit hook](.githooks/pre-commit) once per clone with `git config core.hooksPath .githooks`. Keep credentials, manually entered test data and run artifacts out of Git. Use only synthetic fixtures.
 
-## API
-
-| Method and path | What it does |
-| --- | --- |
-| `GET /api/health` | `{ ok, mode }` |
-| `POST /api/plan` | `{ goal }` → a validated plan with execution order and depths |
-| `POST /api/runs` | `{ goal, plan }` → `{ runId }`; `409 RUN_ACTIVE` if a run is already active |
-| `GET /api/runs/:id` | Current run state |
-| `GET /api/runs/:id/events` | Server-sent events for the run; supports `Last-Event-ID` to resume |
-| `GET /api/runs/:id/report` | The result (answer or report) as Markdown |
-
-## Project layout
-
-| Path | What |
-| --- | --- |
-| `backend/src/` | Hono API: planner, scheduler with the conductor's closing turns, Grok and fixture providers, run store, result file |
-| `backend/prompts/` | Conductor and worker prompt templates (`{{placeholder}}` Markdown files and `fragments.json`) |
-| `backend/fixtures/` | Synthetic plans and agent scripts for fixture mode |
-| `backend/test/` | Vitest tests |
-| `backend/scripts/smoke.ts` | Live API smoke test |
-| `shared/` | Zod schemas and the run-state reducer used by both the API and the web app |
-| `frontend/src/` | React web app |
-
-## Before you commit
-
-The repository is public. Turn on the pre-commit hook once per clone. It blocks env files, keys, local run data and secret-looking strings:
-
-```bash
-git config core.hooksPath .githooks
-```
-
-Committed fixtures must be synthetic. Never commit `backend/.env` or anything in `backend/runs/`.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+[MIT License](LICENSE)
