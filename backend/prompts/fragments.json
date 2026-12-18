@@ -1,0 +1,20 @@
+{
+  "toolCatalog": [
+    "web_search: searches the web for current facts, prices, specs and reviews.",
+    "x_search: searches posts on X for recent opinions and discussion."
+  ],
+  "roleHints": {
+    "researcher": "Gather concrete, current facts and figures. Prefer primary and reputable sources.",
+    "analyst": "Compare and derive conclusions from your inputs. Use tables where they help.",
+    "critic": "Check your inputs for errors, contradictions, gaps and unsupported claims, and say what is solid.",
+    "writer": "Turn your inputs into a clear, well-structured Markdown document."
+  },
+  "workerTools": {
+    "withTools": "You can use {{tools}}. Use at most {{maxSearches}} searches in total, only where you need fresh facts.",
+    "noTools": "You have no tools. Work only from your inputs."
+  },
+  "workerLength": {
+    "final": "Write the final report for the user: a title, a short answer first, then the details, and a Sources section that lists the links from your inputs. At most about 700 words.",
+    "intermediate": "Keep it short: at most about 250 words. Your output goes to other agents, not to the user."
+  }
+}
