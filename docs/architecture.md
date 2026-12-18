@@ -77,10 +77,10 @@ For example, the following two entries can appear in the `agents` array of an an
 
 For known pages, the conductor can put URLs directly in the operation and leave `dependsOn` empty. A dependent read accepts one Search parent. Batch takes up to three distinct links and requires at least two. The [validator](../backend/src/validate.ts) checks the plan before execution. The direct executor checks resolved URLs again before spending the run allowance. Failed or empty retrievals block dependents. Partial results carry a warning.
 
-- [Search](https://docs.olostep.com/features/search) returns snippets. [Scrape](https://docs.olostep.com/features/scrapes) returns up to 9,000 characters of Markdown to downstream tasks. Both have a 12-second local deadline.
+- [Search](https://docs.olostep.com/features/search) returns snippets. [Scrape](https://docs.olostep.com/features/scrapes) returns up to 9,000 characters of Markdown to downstream tasks. Both have a 30-second local deadline.
 - [Crawl](https://docs.olostep.com/features/crawls) and [Batch](https://docs.olostep.com/features/batches) create asynchronous jobs. The [client](../backend/src/olostep.ts) polls every two seconds, then retrieves up to three pages and returns at most 3,000 characters per page. It keeps successful pages if another retrieval fails. The local deadline is 85 seconds. Remote jobs may outlive that deadline and consume credits.
 - The UI shows pending calls, results and errors under **Tool activity**. The reducer pairs `agent.toolStarted` and `agent.searched` by agent and call ID. When a native search only reports completion, it counts once with no inferred duration.
-- Each direct attempt uses one of six Olostep operations per run. A revision repeats the approved parameters and resolves any upstream links again. Polling and retrieval are part of the same job. These limits count operations, not provider credits.
+- A plan may contain at most four Olostep operations, so revisions have budget left. Each direct attempt uses one of six Olostep operations per run, including attempts that time out. A revision repeats the approved parameters and resolves any upstream links again. Polling and retrieval are part of the same job. These limits count operations, not provider credits.
 
 ## Review and recovery
 

@@ -4,7 +4,7 @@
  * back to the model for correction.
  */
 import { operationError } from "./olostep";
-import { PLAN_LIMITS, PlanSchema, type Plan, type ValidatedPlan } from "../../shared/schemas";
+import { OLOSTEP_PLAN_LIMIT, PLAN_LIMITS, PlanSchema, type Plan, type ValidatedPlan } from "../../shared/schemas";
 
 export type ValidationResult = ({ ok: true } & ValidatedPlan) | { ok: false; errors: string[] };
 
@@ -19,6 +19,10 @@ export function validatePlan(raw: unknown, olostepEnabled = false): ValidationRe
   const fieldErrors = checkFields(plan);
   if (!olostepEnabled && plan.agents.some((a) => a.operation)) {
     fieldErrors.push("Olostep tools are unavailable. Use web_search or x_search instead.");
+  }
+  const operations = plan.agents.filter((a) => a.operation).length;
+  if (operations > OLOSTEP_PLAN_LIMIT) {
+    fieldErrors.push(`The plan has ${operations} Olostep operations; use at most ${OLOSTEP_PLAN_LIMIT}. Cover the remaining subjects with Grok web_search researchers.`);
   }
   if (fieldErrors.length) return { ok: false, errors: fieldErrors };
 

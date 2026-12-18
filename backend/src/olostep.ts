@@ -7,6 +7,8 @@ export function isJob(name: string) {
   return name === "olostep_batch" || name === "olostep_crawl";
 }
 
+// Parallel searches took 9 to over 12 s in a live run. Stay below the 45 s agent timeout.
+export const SYNC_TIMEOUT_MS = 30_000;
 export const MAX_PAGES = 3;
 export const MAX_QUERY_LENGTH = 400;
 const MAX_CHARS = 9_000;
@@ -100,7 +102,7 @@ async function runOlostep(operation: Operation, key: string, parent: AbortSignal
   const invalid = operationError(operation);
   if (invalid) return { results: [], error: invalid };
   const asyncJob = isJob(name);
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(asyncJob ? 85_000 : 12_000)]);
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(asyncJob ? 85_000 : SYNC_TIMEOUT_MS)]);
   const failure = (error: string): Observation => ({ results: [], error });
 
   async function api(path: string, body?: object): Promise<unknown> {

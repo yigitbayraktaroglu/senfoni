@@ -140,4 +140,11 @@ describe("fixtures", () => {
     const search = validatePlan(plan([agent("a", [], { tools: [], operation: { name: "olostep_search", query: "b", urls: [] } })], "answer"), true);
     expect(search.ok ? [] : search.errors.join(" ")).toMatch(/at least two words/);
   });
+
+  it("keeps part of the Olostep budget for revisions", () => {
+    const search = (id: string) => agent(id, [], { tools: [], operation: { name: "olostep_search", query: `phone ${id} camera`, urls: [] } });
+    expect(validatePlan(plan(["a", "b", "c", "d"].map(search), "answer"), true).ok).toBe(true);
+    const r = validatePlan(plan(["a", "b", "c", "d", "e"].map(search), "answer"), true);
+    expect(r.ok ? [] : r.errors.join(" ")).toMatch(/5 Olostep operations; use at most 4/);
+  });
 });

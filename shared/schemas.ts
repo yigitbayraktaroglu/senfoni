@@ -8,6 +8,8 @@ import { z } from "zod";
 
 export const ROLES = ["researcher", "analyst", "critic", "writer"] as const;
 export const OLOSTEP_LIMIT = 6;
+/** Operations a plan may contain, leaving part of OLOSTEP_LIMIT for revisions. */
+export const OLOSTEP_PLAN_LIMIT = 4;
 export const GROK_TOOLS = ["web_search", "x_search"] as const;
 export const OLOSTEP_TOOLS = ["olostep_search", "olostep_scrape", "olostep_crawl", "olostep_batch"] as const;
 export const TOOLS = [...GROK_TOOLS, ...OLOSTEP_TOOLS] as const;

@@ -3,7 +3,7 @@
  * templates with {{placeholders}}, and fragments.json for the short pieces picked per agent.
  */
 import { readFileSync } from "node:fs";
-import { PLAN_LIMITS, type Plan, type Role, type Source } from "../../shared/schemas";
+import { OLOSTEP_PLAN_LIMIT, PLAN_LIMITS, type Plan, type Role, type Source } from "../../shared/schemas";
 import type { ChatMessage, WorkInput, WorkRequest } from "./provider";
 
 const read = (name: string) => readFileSync(new URL(`../prompts/${name}`, import.meta.url), "utf8");
@@ -57,7 +57,7 @@ export function plannerSystemPrompt(now = new Date(), olostepEnabled = false): s
     minAgents: PLAN_LIMITS.minAgents,
     maxAgents: PLAN_LIMITS.maxAgents,
     tools: (olostepEnabled ? [...FRAGMENTS.olostepCatalog, ...FRAGMENTS.toolCatalogWithOlostep] : FRAGMENTS.toolCatalog)
-      .map((t) => `- ${t}`).join("\n"),
+      .map((t) => `- ${render(t, { olostepPlanLimit: OLOSTEP_PLAN_LIMIT })}`).join("\n"),
   });
 }
 
