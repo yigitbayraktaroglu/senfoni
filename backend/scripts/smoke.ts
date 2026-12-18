@@ -3,7 +3,8 @@
  *   1. Planner: one structured-output call returns JSON that matches a small plan schema.
  *   2. Worker: one streamed call with web_search and x_search, reporting which stream
  *      events show searches, when they arrive and how long the call takes.
- * Run with: npm run smoke  (reads backend/.env). Prints to the console only.
+ *   3. Limit: whether xAI accepts and honours max_tool_calls.
+ * Run with: npm run smoke [plan|work|limit]  (reads backend/.env). Prints to the console only.
  */
 import OpenAI from "openai";
 
@@ -15,7 +16,7 @@ if (!apiKey || !model) {
 }
 
 const client = new OpenAI({ apiKey, baseURL: "https://api.x.ai/v1" });
-const only = process.argv[2]; // optional: "plan" or "work"
+const only = process.argv[2]; // optional: "plan", "work" or "limit"
 
 const planSchema = {
   type: "object",
@@ -126,9 +127,41 @@ async function smokeWork() {
   }
 }
 
+async function smokeLimit() {
+  console.log("\n== 3. max_tool_calls ==");
+  for (const max of [1, 3]) {
+    const t0 = performance.now();
+    const res: any = await client.responses.create(
+      {
+        model: model!,
+        input: [
+          {
+            role: "user",
+            content:
+              "Run separate web searches for the battery size of each of these phones: iPhone 17 Pro, Galaxy S26 Ultra, " +
+              "Pixel 11 Pro, OnePlus 15, Xiaomi 17 Ultra. One search per phone. Then list the results.",
+          },
+        ],
+        tools: [{ type: "web_search" }] as any,
+        max_tool_calls: max,
+        max_output_tokens: 300,
+      },
+      { signal: AbortSignal.timeout(90_000) },
+    );
+    const calls = res.output.filter((o: any) => o.type === "web_search_call").length;
+    const usage = res.usage?.server_side_tool_usage_details;
+    console.log(
+      `max_tool_calls=${max}: ${calls} web_search_call items, usage web_search_calls=${usage?.web_search_calls}, ` +
+        `echoed max_tool_calls=${res.max_tool_calls}, ${Math.round(performance.now() - t0)} ms, ` +
+        `cost ticks ${res.usage?.cost_in_usd_ticks}`,
+    );
+  }
+}
+
 try {
   if (!only || only === "plan") await smokePlan();
   if (!only || only === "work") await smokeWork();
+  if (!only || only === "limit") await smokeLimit();
 } catch (err: any) {
   console.error("\nSmoke test failed:", err?.status ?? "", err?.message ?? err);
   process.exit(1);

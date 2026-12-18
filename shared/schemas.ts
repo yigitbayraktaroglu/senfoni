@@ -76,8 +76,16 @@ export type ErrorCode =
   | "PLAN_INVALID"
   | "PLAN_TIMEOUT"
   | "PROVIDER_ERROR"
+  | "RUN_ACTIVE"
+  | "REPORT_NOT_READY"
   | "NOT_FOUND"
   | "INTERNAL";
+
+export const RunRequestSchema = z.object({ plan: z.unknown() });
+
+export interface RunCreatedResponse {
+  runId: string;
+}
 
 export interface ApiError {
   error: { code: ErrorCode; message: string };
@@ -112,7 +120,14 @@ export const RunEventSchema = z.discriminatedUnion("type", [
     sources: z.array(SourceSchema),
   }),
   z.object({ ...eventBase, type: z.literal("agent.failed"), agentId: z.string(), error: ErrorInfoSchema }),
-  z.object({ ...eventBase, type: z.literal("agent.skipped"), agentId: z.string(), blockedBy: z.string() }),
+  z.object({
+    ...eventBase,
+    type: z.literal("agent.skipped"),
+    agentId: z.string(),
+    reason: z.enum(["dependency_failed", "run_timeout"]),
+    /** The failed agent, when reason is dependency_failed. */
+    blockedBy: z.string().optional(),
+  }),
   z.object({ ...eventBase, type: z.literal("report.created"), bytes: z.number().int() }),
   z.object({ ...eventBase, type: z.literal("run.succeeded") }),
   z.object({ ...eventBase, type: z.literal("run.failed"), error: ErrorInfoSchema }),

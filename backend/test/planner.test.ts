@@ -24,6 +24,7 @@ function scripted(...drafts: Array<string | Error>) {
       if (next instanceof Error) throw next;
       return next ?? validPlan;
     },
+    work: async () => { throw new Error("not used in planner tests"); },
   };
   return { provider, calls };
 }

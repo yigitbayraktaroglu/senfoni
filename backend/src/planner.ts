@@ -3,7 +3,7 @@
  * a plan rule, one correction attempt with the errors. Both attempts share one deadline.
  */
 import type { ErrorCode, PlanResponse } from "../../shared/schemas";
-import { PLANNER_SYSTEM_PROMPT, plannerCorrectionMessage, plannerUserMessage } from "./prompts";
+import { plannerCorrectionMessage, plannerSystemPrompt, plannerUserMessage } from "./prompts";
 import { ProviderError, type ChatMessage, type Provider } from "./provider";
 import { validatePlan } from "./validate";
 
@@ -27,7 +27,7 @@ export async function generatePlan(
 ): Promise<PlanResponse> {
   const signal = AbortSignal.timeout(timeoutMs);
   const messages: ChatMessage[] = [
-    { role: "system", content: PLANNER_SYSTEM_PROMPT },
+    { role: "system", content: plannerSystemPrompt() },
     { role: "user", content: plannerUserMessage(goal) },
   ];
   let lastErrors: string[] = [];

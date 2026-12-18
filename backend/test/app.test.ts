@@ -5,6 +5,7 @@ import { ProviderError, type Provider } from "../src/provider";
 
 // Response bodies are checked by shape in each test.
 const json = (res: Response): Promise<any> => res.json();
+const notUsed = async (): Promise<never> => { throw new Error("not used in this test"); };
 
 const fixtureApp = createApp({ provider: createFixtureProvider({ delayMs: 0 }) });
 const post = (app: ReturnType<typeof createApp>, body: unknown) =>
@@ -37,12 +38,13 @@ describe("API", () => {
     const broken: Provider = {
       mode: "grok",
       draftPlan: async () => { throw new ProviderError("The Grok API request failed (503)."); },
+      work: notUsed,
     };
     const res = await post(createApp({ provider: broken }), { goal: "x" });
     expect(res.status).toBe(502);
     expect(await json(res)).toEqual({ error: { code: "PROVIDER_ERROR", message: "The Grok API request failed (503)." } });
 
-    const invalid: Provider = { mode: "grok", draftPlan: async () => "{}" };
+    const invalid: Provider = { mode: "grok", draftPlan: async () => "{}", work: notUsed };
     const res2 = await post(createApp({ provider: invalid }), { goal: "x" });
     expect(res2.status).toBe(422);
     expect((await json(res2)).error.code).toBe("PLAN_INVALID");
